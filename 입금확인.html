@@ -1151,7 +1151,10 @@ function abLoose(S, D, m, best){
 function abFill(){
   const {c, v} = AB.cur;
   $('rawOut').innerHTML = ''; rgStat('');   // 업체 바뀌면 원본 보기 비움
-  const all = v.deps.filter(d => abHit(d.name, c)).sort((a,b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+  /* 💡 이름은 달라도 이미 칠한 정산 연속 합과 딱 같은 입금은 대조에 넣는다 (2026-11-30 홍팀장 썬푸드마켓 «여기도 강훈으로 입금한 건 빼야지» —
+     11/12~20 은 «강훈» 1,411,200 으로 받아 칠해 놨는데 대조표가 11/12 부터 미정산 2,573,200 으로 잡았다) */
+  AB.cur.guess = abGuessDeps(v, c, false);
+  const all = v.deps.filter(d => abHit(d.name, c) || AB.cur.guess[d.id]).sort((a,b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
   // 이 업체 환불(그룹웨어 입금요청, 지급 끝난 것) — 날짜 = 지급일
   AB.cur.refs = (v.refs || []).filter(r => [r.co, r.hd, r.tg].some(n => abHit(n, c)))
     .map(r => ({date:dashD(String(r.dt).slice(0,8)), amt:r.amt, name:r.co || vendorFromPayer(r.hd), rs:r.rs})).sort((a,b) => a.date < b.date ? -1 : 1);
@@ -1184,7 +1187,7 @@ function abFill(){
   const deps = an ? an.deps : all.filter(d => d.dt.slice(0,10) > lastDone && (!firstUn || d.dt.slice(0,10) >= firstUn));
   const settles = an ? an.settles : v.days.map(d => ({date:dashD(d.date), amt:d.amt}));
   AB.cur.deps = deps; AB.cur.anchor = an ? an.anchor : null;
-  AB.cur.others = [...new Set(v.deps.filter(d => !abHit(d.name, c)).map(d => d.name))];
+  AB.cur.others = [...new Set(v.deps.filter(d => !abHit(d.name, c) && !AB.cur.guess[d.id]).map(d => d.name))];
   $('dep').value = deps.map(d => `${d.dt}\t${d.name}\t${won(d.amt)}`).join('\n');
   // 대조에 쓸 환불 = 시작점(닻 입금) 뒤에 지급된 것만. 그 앞 환불은 «지난 정산 돈 맞추기»(abLoose)가 쓴다
   const refFrom = an && an.anchor.deps.length ? an.anchor.deps[an.anchor.deps.length-1].date : lastDone;
@@ -1295,6 +1298,21 @@ function abApplyDraw(){
    ① 이름·금액으로 그룹웨어 입금(가져온 기간 전부, 다른 업체 것 포함) 검색 → [🏷 =이 업체]로 그 입금자명을 이 업체로 지정(통째 일치)
    ② 입금 하나 고르고 ③ 미정산 날 체크 → [🖌 칠하기] = 그 날들을 «입금», 입금일자 = 고른 입금 날짜. 금액 안 맞아도 사람 판단으로 칠한다. */
 AB.man = {q:'', dep:null, days:new Set(), cid:null};
+/* 💡 입금자명은 다른데 이 업체 정산 연속 며칠 합과 금액이 딱 같은 입금 → {입금id: {from,to}} (썬푸드마켓 11/23 «강훈» 1,411,200 = 11/12~20).
+   withUnpaid=false 면 이미 칠한 날로만 이루어진 합만 본다(자동 대조용 — 사람이 칠해서 확인한 돈). 10만원 이상 · 정산 끝난 뒤 14일 안 입금만. */
+function abGuessDeps(v, c, withUnpaid){
+  const S = [...(v.hist || []).map(d => ({date:d.date, amt:d.amt, h:1})), ...v.days.map(d => ({date:d.date, amt:d.amt}))]
+    .sort((a,b) => a.date < b.date ? -1 : 1);
+  const runOf = {};
+  for(let i = 0; i < S.length; i++){ let t = 0; for(let j = i; j < S.length && j < i + 31; j++){ if(!withUnpaid && !S[j].h) break; t += S[j].amt; if(!runOf[t]) runOf[t] = {from:S[i].date, to:S[j].date}; } }
+  const out = {};
+  v.deps.forEach(d => {
+    const r = runOf[d.amt]; if(abHit(d.name, c) || d.amt < 100000 || !r) return;
+    const gap = (new Date(d.dt.slice(0,10)) - new Date(dashD(r.to))) / 864e5;
+    if(gap >= 0 && gap <= 14) out[d.id] = r;
+  });
+  return out;
+}
 function abManBox(){
   if(AB.man.cid !== AB.cur.c.id) AB.man = {q:'', dep:null, days:new Set(), cid:AB.cur.c.id};
   return `<details open style="margin-top:10px;border-top:1px dashed #9bc4a3;padding-top:8px"><summary style="cursor:pointer;font-weight:bold">🖌 입금 찾아서 직접 칠하기</summary>
@@ -1308,12 +1326,8 @@ function abManDraw(){
   /* 💡 금액 맞는 다른 이름 입금 (2026-11-30 홍팀장 썬푸드마켓 «등록 말고 썬푸드 검색했을 때 강훈도 같이 나오게») —
      11/23 «강훈» 1,411,200 = 썬푸드마켓 11/12~11/20 정산 합. 입금자명이 업체와 달라도, 이 업체 정산(칠한 날+미정산) 연속 며칠 합과
      금액이 딱 같으면 업체 이름으로 찾을 때 같이 보여 준다(별칭 등록은 안 함 — 사람 이름은 동명이인 위험). */
-  const S = [...(v.hist || []), ...v.days].map(d => ({date:d.date, amt:d.amt})).sort((a,b) => a.date < b.date ? -1 : 1);
-  const runOf = {};
-  for(let i = 0; i < S.length; i++){ let t = 0; for(let j = i; j < S.length && j < i + 31; j++){ t += S[j].amt; if(!runOf[t]) runOf[t] = {from:S[i].date, to:S[j].date}; } }
   const byVendor = !q || [c.name, c.ch, c.biz].some(n => n && (String(n).includes(q) || q.includes(String(n))));
-  const guess = d => byVendor && !abHit(d.name, c) && d.amt >= 100000 && runOf[d.amt] && dashD(runOf[d.amt].to) <= d.dt.slice(0,10)
-    && (new Date(d.dt.slice(0,10)) - new Date(dashD(runOf[d.amt].to))) / 864e5 <= 14 ? runOf[d.amt] : null;
+  const G = abGuessDeps(v, c, true), guess = d => byVendor ? G[d.id] : null;
   const list = (q ? v.deps.filter(d => String(d.name).includes(q) || (/^\d{3,}$/.test(qn) && String(d.amt).includes(qn)) || abHit(d.name, c) && byVendor || guess(d))
       : v.deps.filter(d => abHit(d.name, c) || guess(d)))
     .slice().sort((a,b) => a.dt < b.dt ? 1 : a.dt > b.dt ? -1 : 0).slice(0, 50);
@@ -1366,7 +1380,8 @@ async function abManApply(){
    어디에 쓰였는지 같이 적는다: 이번 대조 / ⚓ 시작점(지난 정산 몫) / 그 전(이미 칠한 정산 몫) */
 function abRecent(){
   const {c, v} = AB.cur;
-  const all = v.deps.filter(d => abHit(d.name, c)).sort((a,b) => a.dt < b.dt ? 1 : a.dt > b.dt ? -1 : 0);
+  const gs = AB.cur.guess || {};
+  const all = v.deps.filter(d => abHit(d.name, c) || gs[d.id]).sort((a,b) => a.dt < b.dt ? 1 : a.dt > b.dt ? -1 : 0);
   const used = new Set(AB.cur.deps.map(d => d.id));
   const anc = new Set(AB.cur.anchor ? AB.cur.anchor.deps.map(d => d.src && d.src.id) : []);
   // 이번 대조 입금 → 대조표 구간(흐름 줄) / 지난 입금 → 지난 정산과 짝지은 구간
@@ -1395,7 +1410,7 @@ function abRecent(){
   };
   return `<details open style="margin-top:10px"><summary style="cursor:pointer;font-weight:bold">💳 최근 입금 내역 — ${all.length}건 · ${won(all.reduce((s,d) => s+d.amt, 0))}원 <span class="hint">(${dashD(v.depFrom)} ~ 오늘)</span></summary>` +
     (all.length ? `<table class="res" style="margin-top:6px;background:#fff"><thead><tr><th>입금일시</th><th>입금자</th><th>금액</th><th>대조</th></tr></thead><tbody>` +
-      all.map(d => `<tr><td class="c">${esc(d.dt.slice(0,16))}</td><td>${esc(d.name)}</td><td class="n">${won(d.amt)}</td><td class="c">${tag(d)}</td></tr>`).join('') + '</tbody></table>'
+      all.map(d => `<tr><td class="c">${esc(d.dt.slice(0,16))}</td><td>${esc(d.name)}${gs[d.id] ? ` <span style="color:#b36b00" title="입금자명은 다르지만 ${abMD(gs[d.id].from)}~${abMD(gs[d.id].to)} 칠한 정산 합과 금액이 같아 이 업체 입금으로 봄">💡 금액 같음</span>` : ''}</td><td class="n">${won(d.amt)}</td><td class="c">${tag(d)}</td></tr>`).join('') + '</tbody></table>'
       : '<div class="hint">이 기간 이 업체 입금이 없습니다 — 입금자명이 다르면 [🏷 입금자명 추가]</div>') +
     (AB.cur.others && AB.cur.others.length ? `<div class="hint" style="margin-top:4px">같은 기간 다른 입금자 ${AB.cur.others.length}명은 뺐습니다.</div>` : '') + '</details>';
 }
