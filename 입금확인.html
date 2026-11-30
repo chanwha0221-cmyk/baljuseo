@@ -991,8 +991,12 @@ const abNorm = s => String(s||'').replace(/\(주\)|주식회사|㈜|\s/g, '').to
 const abAliasKey = id => 'ipg_alias_' + id;
 const abAliases = id => (localStorage.getItem(abAliasKey(id)) || '').split(',').map(s => s.trim()).filter(Boolean);
 function abHit(name, c){
-  const keys = [c.name, c.ch, c.biz, c.alias, ...abAliases(c.id)].map(abNorm).filter(k => k.length >= 2);
+  /* «=마켓» 처럼 앞에 = 붙인 입금자명은 이름이 통째로 같을 때만 (26-11-30 식봄 = 마켓보로 → 은행엔 «마켓»으로 잘려 찍힘.
+     부분일치로 넣으면 시엘리마켓·썬푸드마켓까지 식봄으로 잡힌다) */
+  const al = abAliases(c.id), exact = al.filter(a => a[0] === '=').map(a => abNorm(a.slice(1))).filter(Boolean);
+  const keys = [c.name, c.ch, c.biz, c.alias, ...al.filter(a => a[0] !== '=')].map(abNorm).filter(k => k.length >= 2);
   const dn = abNorm(name), outer = abNorm(String(name||'').split('(')[0]), inner = abNorm(vendorFromPayer(name));
+  if(exact.includes(dn)) return true;
   return keys.some(k => dn.includes(k) || (outer.length >= 3 && k.includes(outer)) || (inner.length >= 3 && k.includes(inner)));
 }
 const dashD = s => s.slice(0,4) + '-' + s.slice(4,6) + '-' + s.slice(6,8);
@@ -1169,7 +1173,7 @@ async function abRaw(n){
   AB.busy = false;
 }
 function abAddAlias(){
-  const id = AB.cur.c.id, v = prompt('이 업체 입금자명 (쉼표로 여러 개) — 다음부터 자동으로 잡습니다', abAliases(id).join(', '));
+  const id = AB.cur.c.id, v = prompt('이 업체 입금자명 (쉼표로 여러 개) — 다음부터 자동으로 잡습니다\n앞에 = 붙이면 이름이 통째로 같을 때만 (예: =마켓)', abAliases(id).join(', '));
   if(v === null) return;
   localStorage.setItem(abAliasKey(id), v); abFill();
 }
@@ -1203,7 +1207,70 @@ function abApplyDraw(){
     `<button onclick="abApply()"${bs.length ? '' : ' disabled'} style="background:#2d7a3a">✅ 진행 — 정산달력에 입금 처리</button> ` +
     `<button class="mini" onclick="abAddAlias()">🏷 입금자명 추가</button> ` +
     `<span class="hint">입금자로 잡은 이름: ${esc([...new Set(AB.cur.deps.map(d => d.name))].join(', ') || '없음')}</span>` +
-    abRecent();
+    abRecent() + abManBox();
+  abManDraw();
+}
+/* 🖌 입금 찾아서 직접 칠하기 (2026-11-30 홍팀장 «입금 확인에도 업체명 만드는 기능 만들고 여기서 입금 찾아서 밑에다가 색칠, 심플하게»)
+   식봄처럼 입금자명이 업체명과 다르고(«마켓» = 마켓보로) 금액도 정산과 1:1 이 아닌 곳 — 자동 대조(딱 맞은 구간)로는 영영 안 칠해진다.
+   ① 이름·금액으로 그룹웨어 입금(가져온 기간 전부, 다른 업체 것 포함) 검색 → [🏷 =이 업체]로 그 입금자명을 이 업체로 지정(통째 일치)
+   ② 입금 하나 고르고 ③ 미정산 날 체크 → [🖌 칠하기] = 그 날들을 «입금», 입금일자 = 고른 입금 날짜. 금액 안 맞아도 사람 판단으로 칠한다. */
+AB.man = {q:'', dep:null, days:new Set(), cid:null};
+function abManBox(){
+  if(AB.man.cid !== AB.cur.c.id) AB.man = {q:'', dep:null, days:new Set(), cid:AB.cur.c.id};
+  return `<details open style="margin-top:10px;border-top:1px dashed #9bc4a3;padding-top:8px"><summary style="cursor:pointer;font-weight:bold">🖌 입금 찾아서 직접 칠하기</summary>
+    <div style="margin:6px 0"><input id="abManQ" placeholder="입금자명 또는 금액 (예: 마켓, 1146468)" value="${esc(AB.man.q)}" oninput="AB.man.q=this.value;abManDraw()" style="width:260px">
+    <span class="hint">비우면 이 업체로 잡힌 입금만. 검색은 다른 업체 입금까지 다 봄 (${dashD(AB.cur.v.depFrom)} ~ 오늘)</span></div>
+    <div id="abManBody"></div></details>`;
+}
+function abManDraw(){
+  const box = $('abManBody'); if(!box || !AB.cur) return;
+  const {c, v} = AB.cur, m = AB.man, q = m.q.trim(), qn = q.replace(/[,\s원]/g, '');
+  const list = (q ? v.deps.filter(d => String(d.name).includes(q) || (/^\d{3,}$/.test(qn) && String(d.amt).includes(qn))) : v.deps.filter(d => abHit(d.name, c)))
+    .slice().sort((a,b) => a.dt < b.dt ? 1 : a.dt > b.dt ? -1 : 0).slice(0, 50);
+  const exact = new Set(abAliases(c.id).filter(a => a[0] === '=').map(a => abNorm(a.slice(1))));
+  const dep = m.dep != null ? v.deps.find(d => d.id === m.dep) : null;
+  const sel = v.days.filter(d => m.days.has(d.date)), sum = sel.reduce((s,d) => s + d.amt, 0);
+  const diff = dep ? dep.amt - sum : 0;
+  box.innerHTML =
+    `<div style="max-height:260px;overflow-y:auto"><table class="res" style="background:#fff"><thead><tr><th></th><th>입금일시</th><th>입금자</th><th>금액</th><th></th></tr></thead><tbody>` +
+    (list.length ? list.map(d => `<tr${m.dep === d.id ? ' style="background:#eef4ff"' : ''}><td class="c"><input type="radio" name="abManDep" ${m.dep === d.id ? 'checked' : ''} onclick="AB.man.dep=${d.id};abManDraw()"></td>
+      <td class="c">${esc(d.dt.slice(0,16))}</td><td>${esc(d.name)}${d.memo ? ' <span class="hint">' + esc(d.memo) + '</span>' : ''}</td><td class="n">${won(d.amt)}</td>
+      <td class="c">${abHit(d.name, c) ? '<span class="hint">이 업체</span>' : `<button class="mini" onclick="abManAlias(${d.id})">🏷 =${esc(c.ch || c.name)}</button>`}${exact.has(abNorm(d.name)) ? ' <span class="hint">(=' + esc(d.name) + ')</span>' : ''}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="c hint">' + (q ? '찾는 입금이 없습니다' : '이 업체로 잡힌 입금이 없습니다 — 위 칸에 입금자명·금액으로 찾기') + '</td></tr>') +
+    `</tbody></table></div>` +
+    `<div style="margin:8px 0 4px;font-weight:bold">미정산 날 고르기 <button class="mini" onclick="abManAll(1)">전부</button> <button class="mini" onclick="abManAll(0)">해제</button></div>` +
+    `<div style="display:flex;flex-wrap:wrap;gap:4px 12px">` + v.days.map(d => `<label style="white-space:nowrap"><input type="checkbox" ${m.days.has(d.date) ? 'checked' : ''} onclick="abManDay('${d.date}')"> ${abMD(d.date)} ${won(d.amt)}</label>`).join('') + `</div>` +
+    `<div style="margin-top:8px">고른 정산 <b>${sel.length}일 ${won(sum)}</b>원` +
+    (dep ? ` · 고른 입금 <b>${dep.dt.slice(5,10).replace('-','/')} ${esc(dep.name)} ${won(dep.amt)}</b>원 → ${diff === 0 ? '<b style="color:#2d7a3a">딱 맞음</b>' : `<b style="color:${diff > 0 ? '#1b4fb3' : '#c0262d'}">${won(Math.abs(diff))}원 ${diff > 0 ? '더 들어옴' : '덜 들어옴'}</b>`}` : ' · <span class="hint">입금을 하나 고르세요 (입금일자로 씀)</span>') +
+    ` <button onclick="abManApply()" ${dep && sel.length ? '' : 'disabled'} style="background:#2d7a3a;margin-left:6px">🖌 칠하기</button></div>`;
+}
+function abManDay(k){ const s = AB.man.days; s.has(k) ? s.delete(k) : s.add(k); abManDraw(); }
+function abManAll(on){ AB.man.days = new Set(on ? AB.cur.v.days.map(d => d.date) : []); abManDraw(); }
+function abManAlias(depId){
+  const d = AB.cur.v.deps.find(x => x.id === depId); if(!d) return;
+  const c = AB.cur.c, nm = String(d.name).trim();
+  if(!confirm(`입금자명 «${nm}» = ${c.ch || c.name}\n이름이 통째로 «${nm}»일 때만 이 업체 입금으로 잡습니다. 저장할까요?`)) return;
+  const al = abAliases(c.id); if(!al.includes('=' + nm)) al.push('=' + nm);
+  localStorage.setItem(abAliasKey(c.id), al.join(', '));
+  const keep = AB.man; abFill(); AB.man = keep; AB.man.q = ''; abApplyDraw();
+}
+async function abManApply(){
+  const {c, v} = AB.cur, m = AB.man, dep = v.deps.find(d => d.id === m.dep);
+  const sel = v.days.filter(d => m.days.has(d.date)); if(!dep || !sel.length || AB.busy) return;
+  const sum = sel.reduce((s,d) => s + d.amt, 0), dd = dep.dt.slice(0,10).replace(/-/g,''), diff = dep.amt - sum;
+  if(!confirm(`${c.ch || c.name}\n정산달력 ${sel.length}일 · ${won(sum)}원을 «입금»으로 칠합니다.\n(${sel.map(d => abMD(d.date)).join(', ')})\n입금일자 ${dashD(dd)} · ${dep.name} ${won(dep.amt)}원` +
+    (diff ? `\n⚠ 금액 ${won(Math.abs(diff))}원 ${diff > 0 ? '더 들어옴' : '덜 들어옴'}` : '') + `\n\n진행할까요?`)) return;
+  AB.busy = true; abStat('정산달력 칠하는 중…');
+  try{
+    const r = await brSend('apply', {id:c.id, items:sel.map(d => ({date:d.date, dep_dt:dd}))});
+    const bad = r.filter(x => x.err || !x.updated);
+    AB.busy = false;
+    toast(bad.length ? `⚠ ${r.length - bad.length}일 처리 · ${bad.length}일 못 함` : `✅ ${r.length}일 입금 처리 완료`);
+    if(bad.length) alert('못 칠한 날:\n' + bad.map(x => x.date + ' — ' + (x.err || '바꿀 수 있는 건이 없음')).join('\n'));
+    AB.man.days = new Set(); AB.man.dep = null;
+    AB.list = await brCall('list').catch(() => AB.list);
+    await abPick(c.id);
+  }catch(e){ AB.busy = false; abStat(esc(e.message), 1); }
 }
 /* 💳 최근 입금 내역 (홍팀장 26-11-17 «최근 입금내역도 내놔») — 이 업체로 잡힌 입금 전부(가져온 기간 = 첫 미정산 45일 전 ~ 오늘), 최신 먼저.
    어디에 쓰였는지 같이 적는다: 이번 대조 / ⚓ 시작점(지난 정산 몫) / 그 전(이미 칠한 정산 몫) */
