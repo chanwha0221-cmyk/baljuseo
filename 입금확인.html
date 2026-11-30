@@ -1080,13 +1080,21 @@ function abAnchor(v, deps){
     const dOf = {};
     m.pair.forEach((p, di) => { if(!p || p.merged || !p.ids || !p.ids.length) return; const mx = Math.max(...p.ids); [...(p.merge || []), di].forEach(i => dOf[i] = mx); });
     while(best.d + 1 < D.length && dOf[best.d + 1] != null && dOf[best.d + 1] <= best.s) best.d++;
+    /* 닻 입금보다 먼저 들어왔어도 닻 뒤 정산 몫인 입금은 버리지 않는다 (2026-11-30 홍팀장 더본초 «정선국으로 입금한 건 다시 봐, 저만큼이나 비었다고?» —
+       11/6 287,900 을 11/23 에 늦게 내서 닻이 11/23 입금이 됐고, 그 앞 11/9~11/20 매일 입금이 통째로 빠져 11/9·11/20 이 «입금 없음»으로 나왔다) */
+    const dset = new Set(best.dis), lastSD = S[best.s].date;
+    best.late = new Set();
+    for(let i = 0; i < best.d; i++){
+      if(dset.has(i)) continue;
+      if(dOf[i] != null ? dOf[i] > best.s : D[i].date > lastSD) best.late.add(i);
+    }
   }
   if(AB.cur) AB.cur.loose = best ? abLoose(S, D, m, best) : null;
   if(!best) return null;
   /* 닻 짝도 대조표 맨 위에 «딱 맞음»으로 깐다 (홍팀장 26-11-17 «22일부터 갑자기 안 넣었다고 하니까 이상하다, 그 전 한 건만 더 올려서
      여기까진 됐는데 갑자기 이게 입금이 안 됐어 라고 보여줘야»). 칠하기는 미정산 날만 하니 이미 칠한 닻 날은 다시 안 칠한다. */
   const pre = best.ids.map(i => S[i]), preD = best.dis.map(i => D[i].src);
-  return {settles:[...pre, ...S.slice(best.s + 1)], deps:[...preD, ...D.slice(best.d + 1).map(x => x.src)], anchor:best};
+  return {settles:[...pre, ...S.slice(best.s + 1)], deps:[...preD, ...D.filter((x, i) => i > best.d || best.late.has(i)).map(x => x.src)], anchor:best};
 }
 /* ⚠ 지난 정산 돈 맞추기 (홍팀장 26-11-17 «짝 없음이라고 끝내 버리면 넘어갈 수가 없다, 짝이 없는데 정산 다 맞는다 하는 게 말이 안 된다»).
    첫 «딱 맞은» 짝 ~ 닻까지 지난 정산 합과 입금 합을 비교한다. 다르면 더/덜 들어온 돈 → 환불했는지 확인하라고 띄운다.
@@ -1104,7 +1112,7 @@ function abLoose(S, D, m, best){
   if(s0 === null) return null;
   const sR = [], dR = [];
   for(let i = s0; i <= best.s; i++) sR.push(i);
-  for(let i = d0; i <= best.d; i++) dR.push(i);
+  for(let i = d0; i <= best.d; i++) if(!(best.late && best.late.has(i))) dR.push(i);   // 닻 뒤 정산 몫 입금은 이번 대조로
   const sAmt = sR.reduce((t,i) => t + S[i].amt, 0), dAmt = dR.reduce((t,i) => t + D[i].amt, 0);
   const why = {};
   const looseS = sR.filter(i => !usedS.has(i)), looseD = dR.filter(i => !usedD.has(i));
