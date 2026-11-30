@@ -1307,9 +1307,17 @@ function abGuessDeps(v, c, withUnpaid){
   /* 🔴 우연히 겹치는 남의 입금 막기 (같은 날 실측: 킹콩에프앤 11/20 433,500 = 썬푸드 11/19+20, 토크 11/10 224,000 = 11/3+4) —
      3일 이상 이어진 합 · 30만원 이상 · 정산 끝난 다음 날 ~ 14일 안 입금만. 2일 합·당일 입금은 남의 돈일 확률이 높다 */
   for(let i = 0; i < S.length; i++){ let t = 0; for(let j = i; j < S.length && j < i + 31; j++){ if(!withUnpaid && !S[j].h) break; t += S[j].amt; if(j - i >= 2 && !runOf[t]) runOf[t] = {from:S[i].date, to:S[j].date}; } }
+  /* 전체 업체 훑어 본 오탐(같은 날): 류정푸드 ← 엉클농수산(배서현) 360,000 · 정선국(더본초) 316,000, 식봄 ← 후르츠온 528,000.
+     → ① 입금자명이 사람 이름(한글 2~4자)일 때만 — 상호가 찍힌 돈은 그 상호 것 ② 이 업체 이름 입금이 이미 낸 날과 겹치면 아님 */
+  const cov = new Set();
+  v.deps.filter(d => abHit(d.name, c)).forEach(d => {
+    for(let i = 0; i < S.length; i++){ let t = 0; for(let j = i; j < S.length && j < i + 31; j++){ t += S[j].amt; if(t > d.amt) break;
+      if(t === d.amt){ const g = (new Date(d.dt.slice(0,10)) - new Date(dashD(S[j].date))) / 864e5; if(g >= 0 && g <= 14) for(let k = i; k <= j; k++) cov.add(S[k].date); } } }
+  });
   const out = {};
   v.deps.forEach(d => {
-    const r = runOf[d.amt]; if(abHit(d.name, c) || d.amt < 300000 || !r) return;
+    const r = runOf[d.amt]; if(abHit(d.name, c) || d.amt < 300000 || !r || !/^[가-힣]{2,4}$/.test(String(d.name).trim())) return;
+    if(S.some(s => s.date >= r.from && s.date <= r.to && cov.has(s.date))) return;
     const gap = (new Date(d.dt.slice(0,10)) - new Date(dashD(r.to))) / 864e5;
     if(gap >= 1 && gap <= 14) out[d.id] = r;
   });
