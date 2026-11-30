@@ -1305,7 +1305,17 @@ function abManBox(){
 function abManDraw(){
   const box = $('abManBody'); if(!box || !AB.cur) return;
   const {c, v} = AB.cur, m = AB.man, q = m.q.trim(), qn = q.replace(/[,\s원]/g, '');
-  const list = (q ? v.deps.filter(d => String(d.name).includes(q) || (/^\d{3,}$/.test(qn) && String(d.amt).includes(qn))) : v.deps.filter(d => abHit(d.name, c)))
+  /* 💡 금액 맞는 다른 이름 입금 (2026-11-30 홍팀장 썬푸드마켓 «등록 말고 썬푸드 검색했을 때 강훈도 같이 나오게») —
+     11/23 «강훈» 1,411,200 = 썬푸드마켓 11/12~11/20 정산 합. 입금자명이 업체와 달라도, 이 업체 정산(칠한 날+미정산) 연속 며칠 합과
+     금액이 딱 같으면 업체 이름으로 찾을 때 같이 보여 준다(별칭 등록은 안 함 — 사람 이름은 동명이인 위험). */
+  const S = [...(v.hist || []), ...v.days].map(d => ({date:d.date, amt:d.amt})).sort((a,b) => a.date < b.date ? -1 : 1);
+  const runOf = {};
+  for(let i = 0; i < S.length; i++){ let t = 0; for(let j = i; j < S.length && j < i + 31; j++){ t += S[j].amt; if(!runOf[t]) runOf[t] = {from:S[i].date, to:S[j].date}; } }
+  const byVendor = !q || [c.name, c.ch, c.biz].some(n => n && (String(n).includes(q) || q.includes(String(n))));
+  const guess = d => byVendor && !abHit(d.name, c) && d.amt >= 100000 && runOf[d.amt] && dashD(runOf[d.amt].to) <= d.dt.slice(0,10)
+    && (new Date(d.dt.slice(0,10)) - new Date(dashD(runOf[d.amt].to))) / 864e5 <= 14 ? runOf[d.amt] : null;
+  const list = (q ? v.deps.filter(d => String(d.name).includes(q) || (/^\d{3,}$/.test(qn) && String(d.amt).includes(qn)) || abHit(d.name, c) && byVendor || guess(d))
+      : v.deps.filter(d => abHit(d.name, c) || guess(d)))
     .slice().sort((a,b) => a.dt < b.dt ? 1 : a.dt > b.dt ? -1 : 0).slice(0, 50);
   const exact = new Set(abAliases(c.id).filter(a => a[0] === '=').map(a => abNorm(a.slice(1))));
   const dep = m.dep != null ? v.deps.find(d => d.id === m.dep) : null;
@@ -1315,7 +1325,7 @@ function abManDraw(){
     `<div style="max-height:260px;overflow-y:auto"><table class="res" style="background:#fff"><thead><tr><th></th><th>입금일시</th><th>입금자</th><th>금액</th><th></th></tr></thead><tbody>` +
     (list.length ? list.map(d => `<tr${m.dep === d.id ? ' style="background:#eef4ff"' : ''}><td class="c"><input type="radio" name="abManDep" ${m.dep === d.id ? 'checked' : ''} onclick="AB.man.dep=${d.id};abManDraw()"></td>
       <td class="c">${esc(d.dt.slice(0,16))}</td><td>${esc(d.name)}${d.memo ? ' <span class="hint">' + esc(d.memo) + '</span>' : ''}</td><td class="n">${won(d.amt)}</td>
-      <td class="c">${abHit(d.name, c) ? '<span class="hint">이 업체</span>' : `<button class="mini" onclick="abManAlias(${d.id})">🏷 =${esc(c.ch || c.name)}</button>`}${exact.has(abNorm(d.name)) ? ' <span class="hint">(=' + esc(d.name) + ')</span>' : ''}</td></tr>`).join('')
+      <td class="c">${abHit(d.name, c) ? '<span class="hint">이 업체</span>' : (guess(d) ? `<b style="color:#b36b00">💡 ${abMD(guess(d).from)}${guess(d).to !== guess(d).from ? '~' + abMD(guess(d).to) : ''} 정산 합과 금액 같음</b> ` : '') + `<button class="mini" onclick="abManAlias(${d.id})">🏷 =${esc(c.ch || c.name)}</button>`}${exact.has(abNorm(d.name)) ? ' <span class="hint">(=' + esc(d.name) + ')</span>' : ''}</td></tr>`).join('')
       : '<tr><td colspan="5" class="c hint">' + (q ? '찾는 입금이 없습니다' : '이 업체로 잡힌 입금이 없습니다 — 위 칸에 입금자명·금액으로 찾기') + '</td></tr>') +
     `</tbody></table></div>` +
     `<div style="margin:8px 0 4px;font-weight:bold">미정산 날 고르기 <button class="mini" onclick="abManAll(1)">전부</button> <button class="mini" onclick="abManAll(0)">해제</button></div>` +
