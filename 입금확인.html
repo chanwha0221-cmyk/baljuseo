@@ -946,7 +946,14 @@ async function brCall(cmd, extra = {}){
 async function abConnect(){
   if(!(await brOpen())) return;
   abStat('미정산 업체 불러오는 중…');
-  try{ AB.list = await brCall('list'); abStat(`미수 남은 곳 <b>${AB.list.length}</b>곳 · 합계 <b>${won(AB.list.reduce((s,c) => s+c.unpaid, 0))}</b>원`); abDraw(); window.focus(); abSpans(); }
+  try{
+    AB.list = await brCall('list');
+    const head = () => `미수 남은 곳 <b>${AB.list.length}</b>곳 · 합계 <b>${won(AB.list.reduce((s,c) => s+c.unpaid, 0))}</b>원`;
+    abStat(head() + ' <span class="hint">· 미정산 기간 채우는 중…</span>'); abDraw(); window.focus();
+    /* ✅ 완료 표시 (2026-11-30 홍팀장 «불러오기 완료되면 완료라고 표기해줘») — 미정산 기간까지 다 채운 뒤 */
+    await abSpans();
+    abStat(`<b style="color:#2d7a3a">✅ 불러오기 완료</b> (${new Date().toTimeString().slice(0,5)}) · ` + head());
+  }
   catch(e){ abStat(esc(e.message), 1); }
 }
 /* 📅 미정산 기간 — 목록이 뜬 뒤 업체마다 달력을 훑어 채운다(5곳씩 동시에). 업체 목록을 다시 불러와도 받아 둔 건 그대로 쓴다 */
@@ -954,7 +961,9 @@ AB.span = {};
 async function abSpans(){
   const todo = AB.list.filter(c => !AB.span[c.id]).map(c => c.id);
   let i = 0;
-  const one = async () => { while(i < todo.length){ const id = todo[i++]; try{ AB.span[id] = await brSend('span', {id, top:(AB.list.find(c => c.id === id) || {}).unpaid}, 60000); }catch(e){ AB.span[id] = {err:1}; } abDraw(); } };
+  let done = 0;
+  const one = async () => { while(i < todo.length){ const id = todo[i++]; try{ AB.span[id] = await brSend('span', {id, top:(AB.list.find(c => c.id === id) || {}).unpaid}, 60000); }catch(e){ AB.span[id] = {err:1}; } done++; abDraw();
+    const h = $('abStat').innerHTML.replace(/ <span class="hint">· 미정산 기간 채우는 중[^<]*<\/span>$/, ''); if(!/✅ 불러오기 완료/.test(h)) $('abStat').innerHTML = h + ` <span class="hint">· 미정산 기간 채우는 중… ${done}/${todo.length}</span>`; } };
   await Promise.all([one(), one(), one(), one(), one()]);
 }
 const abDays = s => s ? Math.floor((Date.now() - new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8)).getTime()) / 864e5) : null;
@@ -1025,7 +1034,7 @@ async function abPick(id){
     const v = await brCall('vendor', {id, top:c.unpaid});
     AB.cur = {c, v};
     abFill();
-    abStat(`${esc(c.ch || c.name)} — 미정산 ${v.days.length}일 ${won(v.sum)}원 · 입금 ${CUR ? CUR.nDep : 0}건 (${dashD(v.depFrom)}부터)` + (v.sum !== v.top ? ` <span style="color:#c0262d">⚠ 달력 합 ${won(v.sum)} ≠ 미수금 ${won(v.top)}</span>` : ''));
+    abStat(`<b style="color:#2d7a3a">✅ 불러오기 완료</b> · ${esc(c.ch || c.name)} — 미정산 ${v.days.length}일 ${won(v.sum)}원 · 입금 ${CUR ? CUR.nDep : 0}건 (${dashD(v.depFrom)}부터)` + (v.sum !== v.top ? ` <span style="color:#c0262d">⚠ 달력 합 ${won(v.sum)} ≠ 미수금 ${won(v.top)}</span>` : ''));
     abDraw();
     $('resPanel').scrollIntoView({behavior:'smooth'});
   }catch(e){ abStat(esc(e.message), 1); }
