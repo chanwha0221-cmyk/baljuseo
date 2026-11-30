@@ -1022,6 +1022,10 @@ function abHit(name, c){
   const keys = [c.name, c.ch, c.biz, c.alias, ...al.filter(a => a[0] !== '=')].map(abNorm).filter(k => k.length >= 2);
   const dn = abNorm(name), outer = abNorm(String(name||'').split('(')[0]), inner = abNorm(vendorFromPayer(name));
   if(exact.includes(dn)) return true;
+  /* 👤 입금자명 = 보드 거래처 대표명(contact) 통째로 같으면 그 업체 (2026-11-30 홍팀장 «더본초는 정선국이야» — 보드 대표명이 정선국).
+     같은 대표명이 미수 업체 둘 이상이면 안 묶는다(관우·엉클 배서현처럼 한 사람이 두 업체) */
+  const ct = abNorm(c.contact);
+  if(ct.length >= 2 && dn === ct && !(AB.list || []).some(o => o.id !== c.id && abNorm(o.contact) === ct)) return true;
   return keys.some(k => dn.includes(k) || (outer.length >= 3 && k.includes(outer)) || (inner.length >= 3 && k.includes(inner)));
 }
 const dashD = s => s.slice(0,4) + '-' + s.slice(4,6) + '-' + s.slice(6,8);
@@ -1320,7 +1324,9 @@ function abGuessDeps(v, c, withUnpaid){
     if(S.some(s => s.date >= r.from && s.date <= r.to && cov.has(s.date))) return;
     if((new Date(dashD(r.to)) - new Date(dashD(r.from))) / 864e5 > 14) return;   // 온셀 ← 정선국 324,500 = 10/14~11/10 (4주) 오탐
     const gap = (new Date(d.dt.slice(0,10)) - new Date(dashD(r.to))) / 864e5;
-    if(gap >= 1 && gap <= 14) out[d.id] = r;
+    if(gap < 1 || gap > 14) return;
+    if((AB.list || []).some(o => o.id !== c.id && abHit(d.name, o))) return;   // 다른 업체 입금자(대표명·별칭)로 잡히는 이름은 그 업체 돈
+    out[d.id] = r;
   });
   return out;
 }
