@@ -990,6 +990,22 @@ function abDraw(){
 const abNorm = s => String(s||'').replace(/\(주\)|주식회사|㈜|\s/g, '').toLowerCase();
 const abAliasKey = id => 'ipg_alias_' + id;
 const abAliases = id => (localStorage.getItem(abAliasKey(id)) || '').split(',').map(s => s.trim()).filter(Boolean);
+// ✔ 맞춤 처리한 지난 정산 차액(정산일|금액) — 이 브라우저에만
+const abAcks = id => { try{ return JSON.parse(localStorage.getItem('ipg_ack_' + id) || '[]'); }catch(e){ return []; } };
+function abAck(){
+  const lo = AB.cur && AB.cur.loose; if(!lo) return;
+  const ack = new Set(abAcks(AB.cur.c.id)), add = (lo.gaps || []).filter(g => !ack.has(g.key));
+  if(!add.length) return toast('맞춤 처리할 차액이 없습니다');
+  if(!confirm(`${AB.cur.c.ch || AB.cur.c.name} 지난 정산 차액을 «맞춤»으로 처리합니다 (이미 업체와 정리한 돈):\n` +
+    add.map(g => `${kDate(g.date)} ${won(Math.abs(g.amt))}원 ${g.amt < 0 ? '덜' : '더'}`).join('\n') + '\n\n진행할까요?')) return;
+  add.forEach(g => ack.add(g.key));
+  localStorage.setItem('ipg_ack_' + AB.cur.c.id, JSON.stringify([...ack]));
+  abFill();
+}
+function abUnack(){
+  if(!confirm('맞춤 처리한 차액을 전부 풀까요? (다시 «안 맞음»으로 보입니다)')) return;
+  localStorage.removeItem('ipg_ack_' + AB.cur.c.id); abFill();
+}
 function abHit(name, c){
   /* «=마켓» 처럼 앞에 = 붙인 입금자명은 이름이 통째로 같을 때만 (26-11-30 식봄 = 마켓보로 → 은행엔 «마켓»으로 잘려 찍힘.
      부분일치로 넣으면 시엘리마켓·썬푸드마켓까지 식봄으로 잡힌다) */
@@ -1080,7 +1096,7 @@ function abLoose(S, D, m, best){
     if(twin !== undefined){ why[d.src.id] = `${kDate(D[twin].date)}에도 같은 ${won(d.amt)} 입금 → <b>중복 입금 의심</b>`; return; }
     const mine = []; while(k < looseS.length && S[looseS[k]].date <= d.date) mine.push(looseS[k++]);
     const t = mine.reduce((s,i) => s + S[i].amt, 0);
-    if(mine.length && t > d.amt) short.push({amt:t - d.amt, label:rangeLabel({from:S[mine[0]].date, to:S[mine[mine.length-1]].date, n:mine.length}), dep:d.src.id});
+    if(mine.length && t > d.amt) short.push({amt:t - d.amt, date:S[mine[mine.length-1]].date, label:rangeLabel({from:S[mine[0]].date, to:S[mine[mine.length-1]].date, n:mine.length}), dep:d.src.id});
     why[d.src.id] = !mine.length ? '맞는 정산 없음 → <b>더 들어온 돈</b>'
       : `${rangeLabel({from:S[mine[0]].date, to:S[mine[mine.length-1]].date, n:mine.length})} 정산 ${won(t)}` + (t === d.amt ? ' · 딱 맞음' : t < d.amt ? ` + <b>${won(d.amt - t)} 더</b>` : ` · <b>${won(t - d.amt)} 덜</b>`);
   });
@@ -1088,12 +1104,27 @@ function abLoose(S, D, m, best){
   const rFrom = D[d0].date, rTo = D[best.d].date;
   const refs = ((AB.cur && AB.cur.refs) || []).filter(r => r.date >= rFrom && r.date <= rTo);
   const rAmt = refs.reduce((s,r) => s + r.amt, 0);
-  const diff = dAmt - rAmt - sAmt;
+  let diff = dAmt - rAmt - sAmt;
   if(rAmt && !diff) Object.keys(why).forEach(k => why[k] += ` → <span style="color:#2d7a3a">${refs.map(r => kDate(r.date)+' 환불 '+won(r.amt)).join(', ')}로 정리</span>`);
   /* 💸 입금 짝 없는 정산일 (2026-11-24 홍팀장 참조은수산 «19,500 덜 들어왔다 해 놓고 밑엔 다 맞다 하면 업체에 뭘 말하냐») —
      입금은 다 딱 맞았는데 그 사이 정산일 하나(11/10 19,500)가 어느 입금에도 안 들어가 있었다. 그 날을 짚어 준다. */
-  const noPay = looseS.slice(k).map(i => S[i]);
-  return {from:S[s0].date, to:S[best.s].date, sAmt, dAmt, refs, rAmt, over:dAmt - sAmt, diff, n:looseD.length, why, noPay, short};
+  let noPay = looseS.slice(k).map(i => S[i]);
+  /* ✔ 맞춤 (2026-11-30 홍팀장 대상수산 «19,500원 지난번에 맞췄는데») — 11/18 정산 673,900 · 11/19 입금 654,400 처럼 이미 업체와 맞춘 차액은
+     입금·환불 기록이 없어 도구가 영영 «안 맞음»으로 띄운다. 차액 하나하나(정산일|금액)를 이 브라우저에 «맞춤»으로 적어 두면 합에서 뺀다. */
+  const gaps = [];
+  m.pair.forEach((p, di) => {
+    if(!p || p.merged || !p.ids || !p.ids.length || p.ids.some(i => i < s0 || i > best.s)) return;
+    const dis = [...(p.merge || []), di], g = dis.reduce((s,i) => s + D[i].amt, 0) - p.ids.reduce((s,i) => s + S[i].amt, 0);
+    const dt = S[Math.max(...p.ids)].date;
+    if(g) gaps.push({key:dt + '|' + g, date:dt, amt:g});
+  });
+  short.forEach(s => gaps.push({key:s.date + '|' + (-s.amt), date:s.date, amt:-s.amt}));
+  noPay.forEach(s => gaps.push({key:s.date + '|' + (-s.amt), date:s.date, amt:-s.amt}));
+  const ack = new Set(AB.cur ? abAcks(AB.cur.c.id) : []);
+  const acked = gaps.filter(g => ack.has(g.key));
+  diff -= acked.reduce((s,g) => s + g.amt, 0);
+  noPay = noPay.filter(s => !ack.has(s.date + '|' + (-s.amt)));
+  return {from:S[s0].date, to:S[best.s].date, sAmt, dAmt, refs, rAmt, over:dAmt - sAmt, diff, n:looseD.length, why, noPay, short, gaps, acked};
 }
 function abFill(){
   const {c, v} = AB.cur;
@@ -1115,6 +1146,9 @@ function abFill(){
       const i = sh.findIndex(s => s.amt === d.amt); if(i < 0) return true;
       const s = sh.splice(i, 1)[0]; AB.cur.fill[d.id] = s;
       lo0.dAmt += d.amt; lo0.over += d.amt; lo0.diff += d.amt;
+      const gk = s.date + '|' + (-s.amt);
+      lo0.gaps = lo0.gaps.filter(g => g.key !== gk);
+      if(lo0.acked.some(g => g.key === gk)){ lo0.acked = lo0.acked.filter(g => g.key !== gk); lo0.diff -= d.amt; }
       lo0.why[d.id] = `${s.label} 정산 모자란 ${won(s.amt)} 채움 · <b style="color:#2d7a3a">딱 맞음</b>`;
       if(lo0.why[s.dep]) lo0.why[s.dep] += ` → <span style="color:#2d7a3a">${kDate(d.dt.slice(0,10))} ${won(d.amt)}로 채움</span>`;
       return false;
@@ -1221,8 +1255,10 @@ function abApplyDraw(){
     `⚠ <b>지난 정산 돈이 안 맞습니다</b> — ${rangeLabel({from:lo.from, to:lo.to, n:2})} 정산 <b>${won(lo.sAmt)}</b> · 입금 <b>${won(lo.dAmt)}</b>${lo.rAmt ? ` · 환불 <b>${won(lo.rAmt)}</b>` : ''} → ` +
     `<b style="color:#c0262d">${won(Math.abs(lo.diff))}원 ${lo.diff > 0 ? '더 들어옴' : '덜 들어옴'}</b><br>` +
     (lo.noPay && lo.noPay.length ? `💸 <b>입금이 안 들어온 정산일: ${lo.noPay.map(s => kDate(s.date) + ' ' + won(s.amt) + '원').join(', ')}</b> <span class="hint">(앞뒤 입금은 딱 맞았는데 이 날 몫만 어느 입금에도 없음 — 달력엔 이미 칠해져 있음)</span><br>` : '') +
-    `<span class="hint">${lo.diff > 0 ? '그룹웨어 «입금요청»에 이 업체 환불이 없습니다. 환불 안 했으면 돌려줄 돈(또는 다음 정산에서 차감)입니다.' : '못 받은 돈입니다.'}${lo.n ? ` 짝 없는 입금 ${lo.n}건 이유는 아래 «최근 입금 내역» 빨간 글씨.` : ''}</span></div>` : '';
-  el.innerHTML = loHtml + `<div style="margin-bottom:6px">⚓ 대조 시작:${an ? `<b>${rangeLabel(an)}</b> 정산 = ${an.deps.map(d => kDate(d.date)+' '+won(d.amt)).join(' + ')} 입금 <b>딱 맞음</b> → 그 다음부터 대조` : '딱 맞은 지점을 못 찾음 — 마지막으로 칠한 날 다음 입금부터'}</div>` +
+    `<span class="hint">${lo.diff > 0 ? '그룹웨어 «입금요청»에 이 업체 환불이 없습니다. 환불 안 했으면 돌려줄 돈(또는 다음 정산에서 차감)입니다.' : '못 받은 돈입니다.'}${lo.n ? ` 짝 없는 입금 ${lo.n}건 이유는 아래 «최근 입금 내역» 빨간 글씨.` : ''}</span>` +
+    ((lo.gaps || []).some(g => !lo.acked.some(a => a.key === g.key)) ? `<br><button class="mini" onclick="abAck()">✔ 맞춤 — 이미 업체와 정리한 차액</button> <span class="hint">${lo.gaps.filter(g => !lo.acked.some(a => a.key === g.key)).map(g => kDate(g.date) + ' ' + won(Math.abs(g.amt)) + (g.amt < 0 ? ' 덜' : ' 더')).join(', ')}</span>` : '') + `</div>` : '';
+  const ackHtml = lo && lo.acked && lo.acked.length ? `<div class="hint" style="margin-bottom:6px">✔ 맞춤 처리한 지난 차액: ${lo.acked.map(g => kDate(g.date) + ' ' + won(Math.abs(g.amt)) + (g.amt < 0 ? ' 덜' : ' 더')).join(', ')} <button class="mini" onclick="abUnack()">풀기</button></div>` : '';
+  el.innerHTML = loHtml + ackHtml + `<div style="margin-bottom:6px">⚓ 대조 시작:${an ? `<b>${rangeLabel(an)}</b> 정산 = ${an.deps.map(d => kDate(d.date)+' '+won(d.amt)).join(' + ')} 입금 <b>딱 맞음</b> → 그 다음부터 대조` : '딱 맞은 지점을 못 찾음 — 마지막으로 칠한 날 다음 입금부터'}</div>` +
     `<b>✅ 정산달력에 «입금»으로 칠할 것 — ${n}일 · ${won(amt)}원</b> <span class="hint">(딱 맞은 구간 + 차액 ${won(AB_TOL)}원 이하. 더 크게 안 맞는 줄은 그대로 미정산)</span>` +
     (bs.length ? '<div style="margin:6px 0 8px;line-height:1.7">' + bs.map(b => `· ${rangeLabel(b)} ${won(b.amt)}원 ← ${(b.dep.parts || [b.dep]).map(d => kDate(d.date)+' '+won(d.amt)).join(' + ')}${b.ref ? ' (환불 '+won(b.ref.amt)+' 뺌)' : ''} → 입금일자 ${kDate(lastD(b))}${abDiffNote(b)}`).join('<br>') + '</div>'
       : '<div class="hint" style="margin:6px 0">딱 맞은 구간이 없습니다 — 칠할 게 없습니다.</div>') +
