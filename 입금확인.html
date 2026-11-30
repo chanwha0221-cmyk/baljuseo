@@ -1103,6 +1103,12 @@ function abLoose(S, D, m, best){
     if(twin !== undefined){ why[d.src.id] = `${kDate(D[twin].date)}에도 같은 ${won(d.amt)} 입금 → <b>중복 입금 의심</b>`; return; }
     const mine = []; while(k < looseS.length && S[looseS[k]].date <= d.date) mine.push(looseS[k++]);
     const t = mine.reduce((s,i) => s + S[i].amt, 0);
+    // 앞에서 모자랐던 정산을 이 입금이 딱 채우면 그 몫 (대상수산 11/23 617,400 = 11/24 120,600 + 11/26 496,800)
+    const fi = !mine.length ? short.findIndex(s => s.amt === d.amt) : -1;
+    if(fi >= 0){ const s = short.splice(fi, 1)[0];
+      why[d.src.id] = `${s.label} 정산 모자란 ${won(s.amt)} 채움 · <b style="color:#2d7a3a">딱 맞음</b>`;
+      if(why[s.dep]) why[s.dep] += ` → <span style="color:#2d7a3a">${kDate(d.date)} ${won(d.amt)}로 채움</span>`;
+      return; }
     if(mine.length && t > d.amt) short.push({amt:t - d.amt, date:S[mine[mine.length-1]].date, label:rangeLabel({from:S[mine[0]].date, to:S[mine[mine.length-1]].date, n:mine.length}), dep:d.src.id});
     why[d.src.id] = !mine.length ? '맞는 정산 없음 → <b>더 들어온 돈</b>'
       : `${rangeLabel({from:S[mine[0]].date, to:S[mine[mine.length-1]].date, n:mine.length})} 정산 ${won(t)}` + (t === d.amt ? ' · 딱 맞음' : t < d.amt ? ` + <b>${won(d.amt - t)} 더</b>` : ` · <b>${won(t - d.amt)} 덜</b>`);
