@@ -1304,12 +1304,14 @@ function abGuessDeps(v, c, withUnpaid){
   const S = [...(v.hist || []).map(d => ({date:d.date, amt:d.amt, h:1})), ...v.days.map(d => ({date:d.date, amt:d.amt}))]
     .sort((a,b) => a.date < b.date ? -1 : 1);
   const runOf = {};
-  for(let i = 0; i < S.length; i++){ let t = 0; for(let j = i; j < S.length && j < i + 31; j++){ if(!withUnpaid && !S[j].h) break; t += S[j].amt; if(!runOf[t]) runOf[t] = {from:S[i].date, to:S[j].date}; } }
+  /* 🔴 우연히 겹치는 남의 입금 막기 (같은 날 실측: 킹콩에프앤 11/20 433,500 = 썬푸드 11/19+20, 토크 11/10 224,000 = 11/3+4) —
+     3일 이상 이어진 합 · 30만원 이상 · 정산 끝난 다음 날 ~ 14일 안 입금만. 2일 합·당일 입금은 남의 돈일 확률이 높다 */
+  for(let i = 0; i < S.length; i++){ let t = 0; for(let j = i; j < S.length && j < i + 31; j++){ if(!withUnpaid && !S[j].h) break; t += S[j].amt; if(j - i >= 2 && !runOf[t]) runOf[t] = {from:S[i].date, to:S[j].date}; } }
   const out = {};
   v.deps.forEach(d => {
-    const r = runOf[d.amt]; if(abHit(d.name, c) || d.amt < 100000 || !r) return;
+    const r = runOf[d.amt]; if(abHit(d.name, c) || d.amt < 300000 || !r) return;
     const gap = (new Date(d.dt.slice(0,10)) - new Date(dashD(r.to))) / 864e5;
-    if(gap >= 0 && gap <= 14) out[d.id] = r;
+    if(gap >= 1 && gap <= 14) out[d.id] = r;
   });
   return out;
 }
