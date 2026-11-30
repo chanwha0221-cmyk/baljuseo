@@ -492,6 +492,17 @@ function run(){
   let refPaid = refs.filter((r, ri) => m.rUsed[ri]).reduce((s,r) => s+r.amt, 0);   // 입금과 짝지은 환불
   let blocks = tailMerge(B.blocks);
   if(AB_FULL) blocks = blocks.flatMap(b => b.tail ? flowSplit(b) : [b]);   // 보드 자동 대조: 미정산 덩어리를 입금 한 건씩 흐름으로
+  /* «정산 없음 / N원 입금» 줄은 바로 앞 «아직 입금 전» 정산 줄에 붙인다 (2026-11-30 더본초 — 11/25 293,500 «입금 전» + 11/26 333,500 «정산 없음, 더 들어옴»이
+     딱 맞은 11/26 585,500 줄을 사이에 두고 따로 놀았다 → 11/25 정산 / 11/26 333,500 입금 → 40,000 더) */
+  if(AB_FULL) for(let k = 0; k < blocks.length; k++){
+    const b = blocks[k];
+    if(!b.tail || (b.rs && b.rs.length) || !b.dep || b.carry || b.ref) continue;
+    let p = null;
+    for(let j = k - 1; j >= 0; j--){ const x = blocks[j]; if(x.tail && !x.dep && !x.ref && x.rs && x.rs.length && x.to <= b.dep.date){ p = x; break; } }
+    if(!p) continue;
+    p.dep = b.dep; p.diff = p.amt + (p.carry || 0) - b.dep.amt; p.st = p.diff > 0 ? 'tail' : p.diff < 0 ? 'over' : 'ok';
+    blocks.splice(k, 1); k--;
+  }
   /* ↘ 시작 차액 (홍팀장 26-11-09 «저기서부터 +잡고 시작하면 되잖아, 4만원 더 입금했네 라고 시작하면 되는데 쌩까니까
      마지막에 이만큼 더 넣었다고 잘못 잡히잖아»). 자동 시작일 때 첫 일치 앞의 정산·입금을 접어 버리지 않고
      «시작 차액» 한 줄로 맨 위에 깔고, 그 ± 를 뒤 미정산 덩어리와 전체 합계까지 끌고 간다.
@@ -607,7 +618,14 @@ function flowSplit(t){
     return {from: r.length ? r[0].date : (dep ? dep.date : ''), to: r.length ? r[r.length-1].date : '', n:r.length, rs:r, amt, dep, diff:amt - da, tail:true, flow:true};
   };
   const out = []; let i = 0;
-  deps.forEach(d => { const take = []; while(i < rs.length && rs[i].date < d.date) take.push(rs[i++]); out.push(mk(take, [d])); });
+  deps.forEach(d => { const take = []; while(i < rs.length && rs[i].date < d.date) take.push(rs[i++]);
+    /* 같은 날 정산도 그 입금 몫으로 — 그래야 차액이 줄어들 때만 (2026-11-30 홍팀장 더본초 «30일은 116,000원인데 입금 전이 아니라 8만원 입금된 거잖아» —
+       정선국은 그날 저녁에 그날 정산을 넣는다. 다음 날 아침에 전날 몫을 넣는 업체는 같은 날 정산을 끼우면 차액이 커지니 안 끼운다) */
+    while(i < rs.length && rs[i].date === d.date){
+      const cur = take.reduce((s,x) => s+x.amt, 0);
+      if(Math.abs(cur + rs[i].amt - d.amt) < Math.abs(cur - d.amt)) take.push(rs[i++]); else break;
+    }
+    out.push(mk(take, [d])); });
   if(i < rs.length) out.push(mk(rs.slice(i), []));
   if(t.carry){ out[0].carry = t.carry; out[0].diff += t.carry; }
   if(t.ref){ const L = out[out.length-1]; L.ref = t.ref; L.diff += t.ref.amt; }
