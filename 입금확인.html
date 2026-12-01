@@ -99,6 +99,7 @@
     <button onclick="abAll()" style="background:#2d7a3a">🔄 전체 업체 입금 대조 → 칠할 것 모으기</button>
     <span id="abStat" class="hint"></span>
   </div>
+  <div id="abReal" class="hint"></div>
   <div id="abAllBox" style="display:none;margin:8px 0;padding:10px 12px;border:2px solid #2d7a3a;border-radius:8px;background:#f1faf3;font-size:13px"></div>
   <div class="hint">처음 한 번 보드 창이 따로 열립니다(닫지 말고 두기). 업체 [입금 확인]을 누르면 아래 ①입금 ②정산 칸이 자동으로 채워지고 대조표가 나옵니다.</div>
   <div id="abList" style="max-height:340px;overflow-y:auto;margin-top:8px"></div>
@@ -1033,17 +1034,30 @@ AB.sort = {k:'unpaid', d:-1};
 const AB_SORT = {
   name: c => c.ch || c.name, cyc: c => c.cyc || '', last: c => c.last || '', unpaid: c => c.unpaid,
   span: c => { const s = AB.span[c.id]; return s && s.first ? -abDays(s.first) : 1e9; },   // 오래된 미정산 먼저(오름차순일 때)
-  st: c => ({'위험':0, '주의':1, '정상':2})[c.st] ?? 3
+  st: c => ({'위험':0, '주의':1, '정상':2})[c.st] ?? 3,
+  real: c => { const R = (typeof DUN !== 'undefined') && DUN.res[c.id]; return R && !R.err ? R.net : c.unpaid; }
 };
-function abSort(k){ AB.sort = AB.sort.k === k ? {k, d:-AB.sort.d} : {k, d: k === 'unpaid' ? -1 : 1}; abDraw(); }
+/* 💰 실제 남은 돈 (2026-12-01 홍팀장 «앞에 입금내역 미수 내역에서도 이 방식으로») — 보드 미수금에서 달력에 안 칠한 입금까지 뺀 대조 결과.
+   목록 불러오면 업체마다 뒤에서 대조를 돌려 채운다(DUN.res, 독촉 탭과 같이 씀). 마우스 올리면 왜 그 숫자인지 */
+function abRealTxt(c){
+  const R = (typeof DUN !== 'undefined') && DUN.res[c.id];
+  if(!R) return '<span class="hint">…</span>';
+  if(R.err) return '<span class="hint" title="' + esc(R.err) + '">대조 못 함</span>';
+  const tip = esc(dunExplain({R, c}).replace(/<br>/g, '\n').replace(/<[^>]+>/g, ''));
+  const col = R.net === c.unpaid ? '#111' : R.net <= 0 ? '#2d7a3a' : R.net < c.unpaid ? '#1b4fb3' : '#c0262d';
+  const sub = R.unpainted.length ? `<br><span class="hint">안 칠한 입금 ${won(R.unpainted.reduce((s, d) => s + d.amt, 0))}</span>` : '';
+  const warn = R.odd.some(o => o.diff) ? ' ⚠' : '';
+  return `<span title="${tip}" style="color:${col};cursor:help"><b>${R.net < 0 ? '+' + won(-R.net) : won(R.net)}</b>${warn}</span>${sub}`;
+}
+function abSort(k){ AB.sort = AB.sort.k === k ? {k, d:-AB.sort.d} : {k, d: k === 'unpaid' || k === 'real' ? -1 : 1}; abDraw(); }
 function abDraw(){
   const q = $('abQ').value.trim(), f = AB_SORT[AB.sort.k], d = AB.sort.d;
   const rows = AB.list.filter(c => !q || [c.name, c.ch, c.biz, c.alias].some(x => String(x||'').includes(q)))
     .slice().sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * d || b.unpaid - a.unpaid; });
   const th = (k, t) => `<th style="cursor:pointer;white-space:nowrap" onclick="abSort('${k}')">${t}${AB.sort.k === k ? (AB.sort.d > 0 ? ' ▲' : ' ▼') : ' <span class="hint">↕</span>'}</th>`;
-  const box = $('abList'), top = box.scrollTop;  box.innerHTML = !AB.list.length ? '' : `<table class="res"><thead><tr>${th('name','업체')}${th('cyc','정산주기')}${th('last','최근 입금일')}${th('span','미정산 기간')}${th('unpaid','미수금')}${th('st','상태')}<th></th></tr></thead><tbody>` +
+  const box = $('abList'), top = box.scrollTop;  box.innerHTML = !AB.list.length ? '' : `<table class="res"><thead><tr>${th('name','업체')}${th('cyc','정산주기')}${th('last','최근 입금일')}${th('span','미정산 기간')}${th('unpaid','미수금')}${th('real','실제 남은 돈')}${th('st','상태')}<th></th></tr></thead><tbody>` +
     rows.map(c => `<tr${AB.cur && AB.cur.c.id === c.id ? ' style="background:#eef4ff"' : ''}><td>${esc(c.ch || c.name)}${c.ch && c.name !== c.ch ? ' <span class="hint">'+esc(c.name)+'</span>' : ''}</td>
-      <td class="c">${esc(c.cyc||'')}</td><td class="c">${esc(c.last||'-')}</td><td class="c" style="white-space:nowrap">${abSpanTxt(c)}</td><td class="n"><b>${won(c.unpaid)}</b></td>
+      <td class="c">${esc(c.cyc||'')}</td><td class="c">${esc(c.last||'-')}</td><td class="c" style="white-space:nowrap">${abSpanTxt(c)}</td><td class="n"><b>${won(c.unpaid)}</b></td><td class="n">${abRealTxt(c)}</td>
       <td class="c" style="color:${c.st==='위험'?'#c0262d':c.st==='주의'?'#b36b00':'#2d7a3a'}">${esc(c.st||'')}</td>
       <td class="c" style="white-space:nowrap"><button class="mini" onclick="abPick(${c.id})">입금 확인</button></td></tr>`).join('') + '</tbody></table>';
   box.scrollTop = top;
@@ -1089,7 +1103,7 @@ async function abPick(id){
   AB.busy = true; abStat(`${esc(c.ch || c.name)} 정산달력·입금 내역 불러오는 중…`);
   try{
     const v = await brCall('vendor', {id, top:c.unpaid});
-    AB.cur = {c, v};
+    AB.cur = {c, v, user:true};
     abFill();
     abStat(`<b style="color:#2d7a3a">✅ 불러오기 완료</b> · ${esc(c.ch || c.name)} — 미정산 ${v.days.length}일 ${won(v.sum)}원 · 입금 ${CUR ? CUR.nDep : 0}건 (${dashD(v.depFrom)}부터)` + (v.sum !== v.top ? ` <span style="color:#c0262d">⚠ 달력 합 ${won(v.sum)} ≠ 미수금 ${won(v.top)}</span>` : ''));
     abDraw();
@@ -1615,15 +1629,20 @@ function dunRows(){
 }
 // 후보마다 대조 돌리기 — 입금확인 화면 칸(①②③)을 잠깐 빌려 쓴다(전체 대조 abAll 과 같은 방식)
 async function dunCheck(){
-  if(DUN.busy || AB.busy) return;
-  const list = dunBoard().filter(c => !DUN.res[c.id]);
+  if(DUN.busy) return;
+  // 독촉 후보 먼저, 그다음 나머지 미수 업체 전부(미정산 목록 «실제 남은 돈» 칸)
+  const cand = new Set(dunBoard().map(c => c.id));
+  const list = (AB.list || []).filter(c => !DUN.res[c.id]).sort((a, b) => (cand.has(b.id) - cand.has(a.id)) || b.unpaid - a.unpaid);
   if(!list.length){ dunDraw(); return; }
   DUN.busy = true;
   for(let i = 0; i < list.length; i++){
     const c = list[i];
-    $('dunStat').innerHTML = `🔍 안 칠한 입금까지 대조 중 ${i+1}/${list.length} — ${esc(dunName(c))}`;
+    const st = `🔍 안 칠한 입금까지 대조 중 ${i+1}/${list.length} — ${esc(dunName(c))}`;
+    $('dunStat').innerHTML = st; $('abReal').innerHTML = st;
     try{
       const v = await brCall('vendor', {id:c.id, top:c.unpaid});
+      /* 사람이 [입금 확인]으로 보고 있던 업체는 대조 뒤 다시 그 업체로 돌려놓는다(화면 칸을 잠깐 빌려 쓰므로) */
+      const keep = AB.cur && AB.cur.user ? AB.cur : null;
       AB.cur = {c, v}; abFill();
       const cu = CUR, un = new Set(v.days.map(d => dashD(d.date)));
       /* 안 칠한 입금 = 미정산 날(달력에 안 칠한 날) 몫으로 짝지어진 입금만. 이미 칠한 날 몫 입금은 빼야 «보드 미수 − 안 칠한 입금»이 맞다
@@ -1635,12 +1654,16 @@ async function dunCheck(){
       DUN.res[c.id] = {net:cu.net, from: fb ? (fb.from || (fb.dep && fb.dep.date) || '') : '', msg:buildMsg(), img:$('cv').toDataURL('image/png'),
         unpainted:unpainted.map(d => ({date:d.date, name:d.name || '', amt:d.amt})), refPaid:cu.refPaid,
         odd:odd.map(b => ({label: b.from ? rangeLabel(b) : '', amt:b.amt, dep: b.dep ? (b.dep.parts || [b.dep]).map(d => kDate(d.date) + ' ' + won(d.amt)).join(' + ') : '', diff:b.diff}))};
+      if(keep){ AB.cur = keep; abFill(); } else { AB.cur = null; $('resPanel').style.display = 'none'; }
     }catch(e){ DUN.res[c.id] = {err:e.message}; }
-    dunDraw();
+    abDraw();
   }
   DUN.busy = false;
-  $('dunStat').innerHTML = `<b style="color:#2d7a3a">✅ 대조 완료</b> (${new Date().toTimeString().slice(0,5)}) — 달력에 안 칠한 입금까지 빼고 판정`;
-  dunDraw();
+  const done = `<b style="color:#2d7a3a">✅ 대조 완료</b> (${new Date().toTimeString().slice(0,5)}) — 달력에 안 칠한 입금까지 빼고 판정`;
+  $('dunStat').innerHTML = done;
+  const rs = (AB.list || []).map(c => DUN.res[c.id]).filter(R => R && !R.err);
+  $('abReal').innerHTML = done + ` · 실제 남은 돈 합계 <b>${won(rs.reduce((s, R) => s + Math.max(0, R.net), 0))}</b>원`;
+  abDraw();
 }
 const dunName = c => c.ch || c.name;
 function dunMsg(r){
@@ -1753,7 +1776,10 @@ function tabGo(k){
   $('tabBtnMain').classList.toggle('on', k === 'main'); $('tabBtnDun').classList.toggle('on', k === 'dun');
   ls('ipg_tab', k); if(k === 'dun'){ dunDraw(); if(AB.list && AB.list.length && BR_OK && Object.keys(AB.span).length >= AB.list.length) dunCheck(); }
 }
-{ const _c = abConnect; abConnect = async function(){ DUN.res = {}; await _c(); if($('tabDun').style.display !== 'none' && BR_OK) dunCheck(); }; }
+{ const _c = abConnect; abConnect = async function(){ DUN.res = {}; await _c(); if(BR_OK) dunCheck(); }; }
+// 칠하고 나면 그 업체(전체 칠하기면 전부) 실제 남은 돈을 다시 대조
+{ const _a = abApply; abApply = async function(){ const id = AB.cur && AB.cur.c.id; await _a(); if(id && !AB.busy){ delete DUN.res[id]; dunCheck(); } }; }
+{ const _a = abAllApply; abAllApply = async function(){ await _a(); DUN.res = {}; dunCheck(); }; }
 { const _d = abDraw; abDraw = function(){ _d(); dunDraw(); }; }
 { const _s = abStat; abStat = function(t, bad){ _s(t, bad); $('dunStat').innerHTML = t; $('dunStat').style.color = bad ? '#c0262d' : '#777'; }; }
 setInterval(() => { if($('tabDun').style.display !== 'none') dunDraw(); }, 60000);
