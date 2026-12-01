@@ -1586,18 +1586,63 @@ function bizDays(s){              // s = YYYYMMDD. 그 다음 날 ~ 오늘 영�
 const dunGet = k => { try{ return JSON.parse(ls(k) || '{}'); }catch(e){ return {}; } };
 const dunSent = () => dunGet('ipg_dun_sent');      // {id: [보낸 날…]}
 const dunOff = () => dunGet('ipg_dun_off');        // {id: 업체명}
-function dunRows(){
+/* 🔍 실제 남은 돈 (2026-12-01 홍팀장 동글지구 «중간에 입금액이 있는데 왜 또 433만원이 미수냐 — 칠해져 있지 않더라도 그 이름으로 입금된 걸
+   인식해서 이만큼 남았다고 알려주고, 틀리면 클레임이 반영 안 된 건가 찾아서 맞춰야지»).
+   보드 미수금은 달력에 «입금»으로 칠한 것만 빠진다 → 1차로 보드 숫자로 후보를 추린 뒤(실제 남은 돈은 보드 숫자보다 클 수 없음),
+   후보마다 [입금 확인]과 똑같은 대조(입금자명 매칭·닻·환불)를 돌려 «안 칠한 입금»까지 뺀 진짜 남은 돈·안 맞는 구간으로 다시 판정한다. */
+const DUN = {res:{}, busy:false};
+function dunBoard(){       // 보드 숫자 기준 1차 후보
   const off = dunOff();
-  return (AB.list || []).map(c => {
+  return (AB.list || []).filter(c => !off[c.id]).filter(c => {
     const s = AB.span[c.id], bd = s && s.first ? bizDays(s.first) : null;
-    const why = [];
+    return (bd !== null && bd >= DUN_DAYS) || c.unpaid >= DUN_AMT;
+  });
+}
+function dunRows(){
+  return dunBoard().map(c => {
+    const s = AB.span[c.id], R = DUN.res[c.id], why = [];
+    if(R && !R.err){
+      const bd = R.from ? bizDays(R.from.replace(/-/g, '')) : null;
+      if(R.net > 0 && bd !== null && bd >= DUN_DAYS) why.push(`영업일 ${bd}일째 미입금`);
+      if(R.net >= DUN_AMT) why.push('미수금 100만원 이상');
+      return {c, s, R, bd, why, amt:R.net};
+    }
+    const bd = s && s.first ? bizDays(s.first) : null;
     if(bd !== null && bd >= DUN_DAYS) why.push(`영업일 ${bd}일째 미입금`);
     if(c.unpaid >= DUN_AMT) why.push('미수금 100만원 이상');
-    return {c, s, bd, why};
-  }).filter(r => r.why.length && !off[r.c.id]).sort((a, b) => b.c.unpaid - a.c.unpaid);
+    return {c, s, R, bd, why, amt:c.unpaid};
+  }).filter(r => r.why.length).sort((a, b) => b.amt - a.amt);
+}
+// 후보마다 대조 돌리기 — 입금확인 화면 칸(①②③)을 잠깐 빌려 쓴다(전체 대조 abAll 과 같은 방식)
+async function dunCheck(){
+  if(DUN.busy || AB.busy) return;
+  const list = dunBoard().filter(c => !DUN.res[c.id]);
+  if(!list.length){ dunDraw(); return; }
+  DUN.busy = true;
+  for(let i = 0; i < list.length; i++){
+    const c = list[i];
+    $('dunStat').innerHTML = `🔍 안 칠한 입금까지 대조 중 ${i+1}/${list.length} — ${esc(dunName(c))}`;
+    try{
+      const v = await brCall('vendor', {id:c.id, top:c.unpaid});
+      AB.cur = {c, v}; abFill();
+      const cu = CUR, an = AB.cur.anchor, ancIds = new Set(an ? an.deps.map(d => d.src.id) : []);
+      const lastDone = v.lastDone ? dashD(v.lastDone) : '';
+      const unpainted = (AB.cur.deps || []).filter(d => !ancIds.has(d.id) && d.dt.slice(0,10) > (an ? an.to : lastDone));
+      const fb = cu.firstBad >= 0 ? cu.blocks[cu.firstBad] : null;
+      const odd = cu.blocks.filter(b => b.st === 'short' || b.st === 'over' || b.st === 'nomatch' || (b.tail && b.dep));
+      DUN.res[c.id] = {net:cu.net, from: fb ? (fb.from || (fb.dep && fb.dep.date) || '') : '', msg:buildMsg(), img:$('cv').toDataURL('image/png'),
+        unpainted:unpainted.map(d => ({date:d.dt.slice(0,10), name:d.name, amt:d.amt})), refPaid:cu.refPaid,
+        odd:odd.map(b => ({label: b.from ? rangeLabel(b) : '', amt:b.amt, dep: b.dep ? (b.dep.parts || [b.dep]).map(d => kDate(d.date) + ' ' + won(d.amt)).join(' + ') : '', diff:b.diff}))};
+    }catch(e){ DUN.res[c.id] = {err:e.message}; }
+    dunDraw();
+  }
+  DUN.busy = false;
+  $('dunStat').innerHTML = `<b style="color:#2d7a3a">✅ 대조 완료</b> (${new Date().toTimeString().slice(0,5)}) — 달력에 안 칠한 입금까지 빼고 판정`;
+  dunDraw();
 }
 const dunName = c => c.ch || c.name;
 function dunMsg(r){
+  if(r.R && !r.R.err) return r.R.msg.replace('확인 후 입금 부탁드립니다.', '정산이 늦어지고 있어 확인 후 오늘 중으로 입금 부탁드립니다.');
   const co = coName(), c = r.c, s = r.s;
   const from = s && s.first ? `${+s.first.slice(4,6)}월 ${+s.first.slice(6,8)}일 정산분부터 ` : '';
   return `안녕하세요${co ? ', ' + co + '입니다.' : '.'}\n\n` +
@@ -1630,6 +1675,11 @@ function dunCanvas(r){
 }
 async function dunImg(id){
   const r = dunRows().find(v => v.c.id === id); if(!r) return;
+  if(r.R && r.R.img){   // 대조한 업체 = 입금확인 대조 이미지(정산·입금·차액)
+    try{ await navigator.clipboard.write([new ClipboardItem({'image/png': fetch(r.R.img).then(x => x.blob())})]); toast('📋 이미지 복사됨 — 카톡에 붙여넣기'); }
+    catch(e){ const a = document.createElement('a'); a.href = r.R.img; a.download = `입금확인_${dunName(r.c)}_${dunToday()}.png`; a.click(); toast('이미지 복사가 막혀서 PNG로 저장'); }
+    return;
+  }
   try{ await navigator.clipboard.write([new ClipboardItem({'image/png': new Promise(res => dunCanvas(r).toBlob(res, 'image/png'))})]); toast('📋 이미지 복사됨 — 카톡에 붙여넣기'); }
   catch(e){ const a = document.createElement('a'); dunCanvas(r).toBlob(b => { a.href = URL.createObjectURL(b); a.download = `입금요청_${dunName(r.c)}_${dunToday()}.png`; a.click(); }); toast('이미지 복사가 막혀서 PNG로 저장'); }
 }
@@ -1644,6 +1694,24 @@ function dunExclude(id, on){
   else delete o[id];
   ls('ipg_dun_off', JSON.stringify(o)); dunDraw();
 }
+// 카드 설명 — 보드 숫자 → 안 칠한 입금 → 실제 남은 돈, 그리고 안 맞는 구간(환불·클레임 확인할 곳)
+function dunExplain(r){
+  const R = r.R, c = r.c;
+  if(!R) return DUN.busy ? '<div class="hint" style="margin-top:4px">🔍 입금 대조 대기…</div>' : '';
+  if(R.err) return `<div class="hint" style="margin-top:4px;color:#c0262d">대조 못 함(${esc(R.err)}) — 보드 미수금 그대로</div>`;
+  const L = [];
+  if(R.unpainted.length) L.push(`보드 미수 ${won(c.unpaid)} − 달력에 안 칠한 입금 ${R.unpainted.map(d => `${kDate(d.date)} ${esc(d.name)} ${won(d.amt)}`).join(', ')} → <b>실제 남은 ${won(R.net)}원</b>`);
+  else L.push(`달력에 안 칠한 입금 없음 — 보드 미수 ${won(c.unpaid)}${R.net !== c.unpaid ? ` · 대조 결과 ${won(R.net)}원` : ''}`);
+  if(R.refPaid) L.push(`↩ 환불 ${won(R.refPaid)}원 반영됨`);
+  R.odd.forEach(o => {
+    if(!o.diff) return;
+    const short = o.diff > 0;
+    L.push(`⚠ ${o.label ? o.label + ' 정산 ' + won(o.amt) : '정산 없음'}${o.dep ? ' ↔ 입금 ' + o.dep : ''} → <b style="color:${short ? '#c0262d' : '#1b4fb3'}">${won(Math.abs(o.diff))}원 ${short ? '덜' : '더'} 들어옴</b>` +
+      (short ? (R.refPaid ? '' : ' <span class="hint">— 환불·클레임 기록 없음: 클레임 차감했는지 업체에 확인</span>') : ' <span class="hint">— 다음 정산 몫 선입금이거나 중복 입금</span>'));
+  });
+  return `<div style="margin-top:6px;font-size:13px;line-height:1.6">${L.join('<br>')}</div>`;
+}
+async function dunOpen(id){ tabGo('main'); await abPick(id); }
 function dunPrev(id){ $('dunPv' + id).style.display = $('dunPv' + id).style.display === 'none' ? 'block' : 'none'; }
 function dunDraw(){
   if(!$('dunList')) return;
@@ -1657,25 +1725,31 @@ function dunDraw(){
   const last = id => { const a = (sent[id] || []).filter(d => d !== t); return a.length ? a[a.length-1].slice(5).replace('-', '/') : ''; };
   $('dunList').innerHTML = (pending ? '<div class="hint">미정산 기간 채우는 중 — 영업일 기준 업체가 더 붙을 수 있음</div>' : '') +
     (todo.length ? `<div style="margin:6px 0;font-size:14px">오늘 보낼 곳 <b style="color:#c0262d">${todo.length}</b>곳 · 합계 <b>${won(todo.reduce((s, r) => s + r.c.unpaid, 0))}</b>원</div>` : '<div style="margin:10px 0;font-size:15px;color:#2d7a3a"><b>✅ 오늘 보낼 곳 다 보냈습니다</b></div>') +
-    todo.map(r => { const c = r.c, s = r.s; return `<div class="dun"><div class="top">
+    todo.map(r => { const c = r.c, s = r.s, R = r.R; return `<div class="dun"><div class="top">
       <span class="nm">${esc(dunName(c))}</span> <button class="mini" onclick="copyText(${esc(JSON.stringify(dunName(c)))},'업체명')">📋</button>
-      <span class="amt">${won(c.unpaid)}원</span>
+      <span class="amt">${won(r.amt)}원</span>
       ${r.why.map(w => `<span class="tag">${esc(w)}</span>`).join('')}
-      <span class="hint">${s && s.first ? abMD(s.first) + ' 정산분부터' : ''}${c.cyc ? ' · ' + esc(c.cyc) : ''}${last(c.id) ? ' · 지난 독촉 ' + last(c.id) : ''}</span>
-      <span class="btns"><button class="mini" onclick="dunPrev(${c.id})">👁 문구</button>
+      <span class="hint">${R && !R.err ? (R.from ? kDate(R.from) + '분부터' : '') : s && s.first ? abMD(s.first) + ' 정산분부터' : ''}${c.cyc ? ' · ' + esc(c.cyc) : ''}${last(c.id) ? ' · 지난 독촉 ' + last(c.id) : ''}</span>
+      <span class="btns"><button class="mini" onclick="dunOpen(${c.id})">🔎 대조표</button><button class="mini" onclick="dunPrev(${c.id})">👁 문구</button>
         <button onclick="dunCopyMsg(${c.id})">📋 메시지</button><button onclick="dunImg(${c.id})">🖼 이미지</button>
         <button onclick="dunMark(${c.id},1)" style="background:#2d7a3a">✅ 보냄</button>
         <button class="mini" onclick="dunExclude(${c.id},1)" title="소송 중 등 계속 뺄 곳">🚫</button></span></div>
+      ${dunExplain(r)}
       <pre class="msg" id="dunPv${c.id}" style="display:none">${esc(dunMsg(r))}</pre></div>`; }).join('');
   const off = dunOff();
-  $('dunDone').innerHTML = (done.length ? `<div class="hint" style="margin:4px 0">오늘 보낸 곳 ${done.length}곳: ` + done.map(r => `${esc(dunName(r.c))} <a href="#" onclick="dunMark(${r.c.id},0);return false" style="font-size:11px">되돌리기</a>`).join(' · ') + '</div>' : '') +
+  // 보드엔 미수인데 안 칠한 입금으로 다 들어온 곳 — 독촉 말고 달력만 칠하면 됨
+  const paid = dunBoard().filter(c => { const R = DUN.res[c.id]; return R && !R.err && !rows.some(r => r.c.id === c.id); });
+  $('dunDone').innerHTML = (paid.length ? `<div style="margin:6px 0;padding:8px 10px;border:1px solid #b9dcc0;border-radius:7px;background:#f1faf3;font-size:13px">✅ <b>보드엔 미수지만 입금은 들어온 곳 ${paid.length}곳</b> — 독촉 안 함, [입금 확인]에서 달력만 칠하면 됨<br>` +
+      paid.map(c => { const R = DUN.res[c.id]; return `<b>${esc(dunName(c))}</b> 보드 ${won(c.unpaid)} → 실제 ${R.net > 0 ? won(R.net) + '원 (아직 기한 전)' : R.net < 0 ? '+' + won(-R.net) + '원 더 들어옴' : '0원'} <a href="#" onclick="dunOpen(${c.id});return false" style="font-size:12px">대조표</a>`; }).join('<br>') + '</div>' : '') +
+    (done.length ? `<div class="hint" style="margin:4px 0">오늘 보낸 곳 ${done.length}곳: ` + done.map(r => `${esc(dunName(r.c))} <a href="#" onclick="dunMark(${r.c.id},0);return false" style="font-size:11px">되돌리기</a>`).join(' · ') + '</div>' : '') +
     (Object.keys(off).length ? `<div class="hint">🚫 제외한 곳: ` + Object.entries(off).map(([id, n]) => `${esc(n)} <a href="#" onclick="dunExclude(${+id},0);return false" style="font-size:11px">다시 넣기</a>`).join(' · ') + '</div>' : '');
 }
 function tabGo(k){
   $('tabMain').style.display = k === 'main' ? '' : 'none'; $('tabDun').style.display = k === 'dun' ? '' : 'none';
   $('tabBtnMain').classList.toggle('on', k === 'main'); $('tabBtnDun').classList.toggle('on', k === 'dun');
-  ls('ipg_tab', k); if(k === 'dun') dunDraw();
+  ls('ipg_tab', k); if(k === 'dun'){ dunDraw(); if(AB.list && AB.list.length && BR_OK && Object.keys(AB.span).length >= AB.list.length) dunCheck(); }
 }
+{ const _c = abConnect; abConnect = async function(){ DUN.res = {}; await _c(); if($('tabDun').style.display !== 'none' && BR_OK) dunCheck(); }; }
 { const _d = abDraw; abDraw = function(){ _d(); dunDraw(); }; }
 { const _s = abStat; abStat = function(t, bad){ _s(t, bad); $('dunStat').innerHTML = t; $('dunStat').style.color = bad ? '#c0262d' : '#777'; }; }
 setInterval(() => { if($('tabDun').style.display !== 'none') dunDraw(); }, 60000);
