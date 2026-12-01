@@ -54,11 +54,43 @@
   pre.msg{white-space:pre-wrap;background:#f9fafb;border:1px solid #dde;border-radius:6px;padding:10px;font-size:14px;font-family:inherit;margin:6px 0}
   canvas{max-width:100%;border:1px solid #ddd;border-radius:4px;margin-top:6px}
   .payers label{display:inline-flex;gap:4px;align-items:center;font-size:13px;margin-right:12px}
+  .tabs{max-width:980px;margin:16px auto -8px;display:flex;gap:6px}
+  .tabs button{background:#dfe3ea;color:#333;border-radius:8px 8px 0 0;padding:9px 18px;font-weight:bold}
+  .tabs button.on{background:#2b5cd6;color:#fff}
+  #dunBadge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#c0262d;color:#fff;font-size:12px}
+  #dunBadge:empty{display:none}
+  .dun{border:1px solid #e3c4c4;border-radius:8px;padding:10px 12px;margin:8px 0;background:#fffafa}
+  .dun .top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .dun .nm{font-size:16px;font-weight:bold}
+  .dun .amt{font-size:16px;font-weight:bold;color:#c0262d}
+  .dun .tag{font-size:12px;padding:2px 7px;border-radius:10px;background:#fdecec;color:#b3261e;border:1px solid #f1c0c0}
+  .dun .btns{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+  .dun pre.msg{font-size:13px;margin:8px 0 0}
 </style>
 </head>
 <body>
 <!-- 🔄 리모컨 없이 (2026-11-17 홍팀장): 외부유통 보드 정산달력(미정산) + 그룹웨어 입금 내역(gw2/dep.php)을 자동으로 불러와
      아래 ①② 칸을 채우고 대조한다. 딱 맞은 날짜는 [✅ 진행]을 눌러야 정산달력에 «입금»으로 칠한다(누르기 전엔 아무것도 안 바뀜). -->
+<div class="tabs">
+  <button id="tabBtnMain" class="on" onclick="tabGo('main')">💰 입금 확인</button>
+  <button id="tabBtnDun" onclick="tabGo('dun')">📢 오늘 독촉 <span id="dunBadge"></span></button>
+</div>
+<!-- 📢 오늘 독촉 (2026-12-01 홍팀장 «정산 제때 못 받아서 급여 줄었다 — 주기적으로 돈 내놓으라고, 무조건 오전 중으로»)
+     기준(하나라도 걸리면): ① 가장 오래된 미정산일부터 영업일 5일 이상 ② 미수금 누적 100만원 이상.
+     업체마다 메시지·이미지 복사 → 카톡 보내고 [✅ 보냄] 누르면 오늘 목록에서 빠진다(내일 또 걸리면 다시 뜸). -->
+<div id="tabDun" style="display:none">
+<div class="panel">
+  <h1>📢 오늘 독촉 <span class="hint">영업일 5일 이상 미입금 · 또는 미수금 100만원 이상</span></h1>
+  <div id="dunAm" style="margin:4px 0 8px;font-size:14px"></div>
+  <div class="row">
+    <button onclick="abConnect()">🔌 보드 연결 · 미정산 불러오기</button>
+    <span id="dunStat" class="hint"></span>
+  </div>
+  <div id="dunList"></div>
+  <div id="dunDone" style="margin-top:12px"></div>
+</div>
+</div>
+<div id="tabMain">
 <div class="panel" id="abPanel">
   <h1>🔄 미정산 업체 <span class="hint">외부유통 보드 정산달력 + 그룹웨어 입금 내역 자동 대조</span></h1>
   <div class="row">
@@ -142,6 +174,7 @@
   </div>
   <canvas id="cv"></canvas>
 </div>
+</div><!-- /tabMain -->
 
 <script>
 const ROWS = 40;
@@ -1531,6 +1564,122 @@ async function abAllApply(){
   AB.list = await brCall('list').catch(() => AB.list); AB.span = {}; abDraw(); abSpans();
 }
 { const _render = render; render = function(){ _render(); abApplyDraw(); }; }
+
+/* ════ 📢 오늘 독촉 (2026-12-01 홍팀장) ════
+   기준 — 하나라도 걸리면 오늘 보낼 업체:
+   ① 가장 오래된 미정산일 다음 날부터 오늘까지 영업일(주말·공휴일 뺌) 5일 이상
+   ② 미수금 누적 100만원 이상
+   [✅ 보냄] = 오늘 목록에서 빠짐(이 브라우저 기록). 내일도 기준에 걸리면 다시 뜬다. [🚫 제외]는 소송 중인 곳 등 계속 뺄 업체. */
+const DUN_DAYS = 5, DUN_AMT = 1000000;
+const KR_HOL = new Set(['2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-01','2027-05-05','2027-05-13','2027-08-16',
+  '2027-09-14','2027-09-15','2027-09-16','2027-10-04','2027-10-11','2027-12-27']);
+const kstNow = () => new Date(Date.now() + (new Date().getTimezoneOffset() + 540) * 60000);   // 서울 시간
+const ymdD = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const dunToday = () => ymdD(kstNow());
+const isBiz = d => d.getDay() !== 0 && d.getDay() !== 6 && !KR_HOL.has(ymdD(d));
+function bizDays(s){              // s = YYYYMMDD. 그 다음 날 ~ 오늘 영업일 수
+  if(!s) return null;
+  const d = new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8)), t = kstNow(); t.setHours(0,0,0,0);
+  let n = 0; for(d.setDate(d.getDate()+1); d <= t && n < 999; d.setDate(d.getDate()+1)) if(isBiz(d)) n++;
+  return n;
+}
+const dunGet = k => { try{ return JSON.parse(ls(k) || '{}'); }catch(e){ return {}; } };
+const dunSent = () => dunGet('ipg_dun_sent');      // {id: [보낸 날…]}
+const dunOff = () => dunGet('ipg_dun_off');        // {id: 업체명}
+function dunRows(){
+  const off = dunOff();
+  return (AB.list || []).map(c => {
+    const s = AB.span[c.id], bd = s && s.first ? bizDays(s.first) : null;
+    const why = [];
+    if(bd !== null && bd >= DUN_DAYS) why.push(`영업일 ${bd}일째 미입금`);
+    if(c.unpaid >= DUN_AMT) why.push('미수금 100만원 이상');
+    return {c, s, bd, why};
+  }).filter(r => r.why.length && !off[r.c.id]).sort((a, b) => b.c.unpaid - a.c.unpaid);
+}
+const dunName = c => c.ch || c.name;
+function dunMsg(r){
+  const co = coName(), c = r.c, s = r.s;
+  const from = s && s.first ? `${+s.first.slice(4,6)}월 ${+s.first.slice(6,8)}일 정산분부터 ` : '';
+  return `안녕하세요${co ? ', ' + co + '입니다.' : '.'}\n\n` +
+    `${dunName(c)} 정산 건 ${from}현재까지 미입금 금액이 ${won(c.unpaid)}원입니다.\n` +
+    `정산이 늦어지고 있어 확인 후 오늘 중으로 입금 부탁드립니다.\n${ACCT}\n\n` +
+    `이미 입금하셨거나 내역이 다르면 말씀 부탁드립니다.\n감사합니다.`;
+}
+function dunCanvas(r){
+  const c = r.c, s = r.s || {}, days = (s.days || []).slice(), cv = document.createElement('canvas'), x = cv.getContext('2d');
+  const daySum = days.reduce((t, d) => t + d.amt, 0), etc = c.unpaid - daySum;
+  const cols = [{t:'정산일', w:200, a:'center'}, {t:'미입금 금액', w:150, a:'right'}, {t:'경과', w:130, a:'center'}];
+  const L = 24, W = L*2 + cols.reduce((t, co) => t + co.w, 0), top = 112;
+  const md = v => `${+v.slice(4,6)}월 ${+v.slice(6,8)}일`;
+  const rows = [{vals:cols.map(co => [co.t]), bg:BG.head, bold:true},
+    ...days.map(d => { const b = bizDays(d.date); return {vals:[[md(d.date)], [won(d.amt)], [`영업일 ${b}일`]], bg:'#fff', colors:[null, '#b3261e', b >= DUN_DAYS ? '#b3261e' : '#666']}; }),
+    ...(etc > 0 && days.length ? [{vals:[['그 이전 미입금'], [won(etc)], ['']], bg:'#fff', colors:[null, '#b3261e', null]}] : []),
+    {vals:[['합계'], [won(c.unpaid)], ['']], bg:BG.tail, bold:true, colors:[null, '#b3261e', null]}];
+  const H = top + tableHeight(rows) + 70;
+  const S = 2; cv.width = W*S; cv.height = H*S; x.scale(S, S);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'middle';
+  x.fillStyle = '#b3261e'; x.font = FONT('bold', 21); x.fillText('입금 요청', L, 32);
+  x.fillStyle = '#111'; x.font = FONT('bold', 15); x.fillText(dunName(c), L, 62);
+  x.fillStyle = '#444'; x.font = FONT('normal', 13);
+  x.fillText(s.first ? `${md(s.first)} 정산분부터 미입금 ${won(c.unpaid)}원 — 오늘 중 입금 부탁드립니다.` : `미입금 ${won(c.unpaid)}원 — 오늘 중 입금 부탁드립니다.`, L, 86);
+  const y = tableDraw(x, L, top, cols, rows);
+  x.font = FONT('bold', 13); x.fillStyle = '#111'; x.fillText(ACCT, L, y + 24);
+  x.font = FONT('normal', 12); x.fillStyle = '#777';
+  x.fillText(`${dunToday()} 기준` + (coName() ? '  ·  ' + coName() : ''), L, y + 48);
+  return cv;
+}
+async function dunImg(id){
+  const r = dunRows().find(v => v.c.id === id); if(!r) return;
+  try{ await navigator.clipboard.write([new ClipboardItem({'image/png': new Promise(res => dunCanvas(r).toBlob(res, 'image/png'))})]); toast('📋 이미지 복사됨 — 카톡에 붙여넣기'); }
+  catch(e){ const a = document.createElement('a'); dunCanvas(r).toBlob(b => { a.href = URL.createObjectURL(b); a.download = `입금요청_${dunName(r.c)}_${dunToday()}.png`; a.click(); }); toast('이미지 복사가 막혀서 PNG로 저장'); }
+}
+function dunCopyMsg(id){ const r = dunRows().find(v => v.c.id === id); if(r) copyText(dunMsg(r), '메시지'); }
+function dunMark(id, on){
+  const all = dunSent(), t = dunToday(), a = (all[id] || []).filter(d => d !== t);
+  if(on) a.push(t); all[id] = a.slice(-30); ls('ipg_dun_sent', JSON.stringify(all)); dunDraw();
+}
+function dunExclude(id, on){
+  const o = dunOff(), c = (AB.list || []).find(v => v.id === id);
+  if(on){ if(!confirm(`${c ? dunName(c) : id} — 독촉 목록에서 계속 뺄까요? (소송 중 등) 아래 «제외한 곳»에서 다시 넣을 수 있음`)) return; o[id] = c ? dunName(c) : String(id); }
+  else delete o[id];
+  ls('ipg_dun_off', JSON.stringify(o)); dunDraw();
+}
+function dunPrev(id){ $('dunPv' + id).style.display = $('dunPv' + id).style.display === 'none' ? 'block' : 'none'; }
+function dunDraw(){
+  if(!$('dunList')) return;
+  const h = kstNow().getHours();
+  $('dunAm').innerHTML = h < 12 ? `⏰ <b>오전 중 발송</b> — 12시까지 ${12 - h <= 1 ? '1시간도 안 남음' : (12 - h) + '시간 남음'}` : '<b style="color:#c0262d">⏰ 오전 지났음 — 남은 곳 지금 바로 보내기</b>';
+  const t = dunToday(), sent = dunSent(), rows = dunRows();
+  const todo = rows.filter(r => !(sent[r.c.id] || []).includes(t)), done = rows.filter(r => (sent[r.c.id] || []).includes(t));
+  const pending = Object.keys(AB.span).length < (AB.list || []).length;
+  $('dunBadge').textContent = (AB.list || []).length ? todo.length : '';
+  if(!(AB.list || []).length){ $('dunList').innerHTML = '<div class="hint">[🔌 보드 연결 · 미정산 불러오기]를 누르면 오늘 보낼 업체가 나옵니다.</div>'; $('dunDone').innerHTML = ''; return; }
+  const last = id => { const a = (sent[id] || []).filter(d => d !== t); return a.length ? a[a.length-1].slice(5).replace('-', '/') : ''; };
+  $('dunList').innerHTML = (pending ? '<div class="hint">미정산 기간 채우는 중 — 영업일 기준 업체가 더 붙을 수 있음</div>' : '') +
+    (todo.length ? `<div style="margin:6px 0;font-size:14px">오늘 보낼 곳 <b style="color:#c0262d">${todo.length}</b>곳 · 합계 <b>${won(todo.reduce((s, r) => s + r.c.unpaid, 0))}</b>원</div>` : '<div style="margin:10px 0;font-size:15px;color:#2d7a3a"><b>✅ 오늘 보낼 곳 다 보냈습니다</b></div>') +
+    todo.map(r => { const c = r.c, s = r.s; return `<div class="dun"><div class="top">
+      <span class="nm">${esc(dunName(c))}</span> <button class="mini" onclick="copyText(${esc(JSON.stringify(dunName(c)))},'업체명')">📋</button>
+      <span class="amt">${won(c.unpaid)}원</span>
+      ${r.why.map(w => `<span class="tag">${esc(w)}</span>`).join('')}
+      <span class="hint">${s && s.first ? abMD(s.first) + ' 정산분부터' : ''}${c.cyc ? ' · ' + esc(c.cyc) : ''}${last(c.id) ? ' · 지난 독촉 ' + last(c.id) : ''}</span>
+      <span class="btns"><button class="mini" onclick="dunPrev(${c.id})">👁 문구</button>
+        <button onclick="dunCopyMsg(${c.id})">📋 메시지</button><button onclick="dunImg(${c.id})">🖼 이미지</button>
+        <button onclick="dunMark(${c.id},1)" style="background:#2d7a3a">✅ 보냄</button>
+        <button class="mini" onclick="dunExclude(${c.id},1)" title="소송 중 등 계속 뺄 곳">🚫</button></span></div>
+      <pre class="msg" id="dunPv${c.id}" style="display:none">${esc(dunMsg(r))}</pre></div>`; }).join('');
+  const off = dunOff();
+  $('dunDone').innerHTML = (done.length ? `<div class="hint" style="margin:4px 0">오늘 보낸 곳 ${done.length}곳: ` + done.map(r => `${esc(dunName(r.c))} <a href="#" onclick="dunMark(${r.c.id},0);return false" style="font-size:11px">되돌리기</a>`).join(' · ') + '</div>' : '') +
+    (Object.keys(off).length ? `<div class="hint">🚫 제외한 곳: ` + Object.entries(off).map(([id, n]) => `${esc(n)} <a href="#" onclick="dunExclude(${+id},0);return false" style="font-size:11px">다시 넣기</a>`).join(' · ') + '</div>' : '');
+}
+function tabGo(k){
+  $('tabMain').style.display = k === 'main' ? '' : 'none'; $('tabDun').style.display = k === 'dun' ? '' : 'none';
+  $('tabBtnMain').classList.toggle('on', k === 'main'); $('tabBtnDun').classList.toggle('on', k === 'dun');
+  ls('ipg_tab', k); if(k === 'dun') dunDraw();
+}
+{ const _d = abDraw; abDraw = function(){ _d(); dunDraw(); }; }
+{ const _s = abStat; abStat = function(t, bad){ _s(t, bad); $('dunStat').innerHTML = t; $('dunStat').style.color = bad ? '#c0262d' : '#777'; }; }
+setInterval(() => { if($('tabDun').style.display !== 'none') dunDraw(); }, 60000);
+tabGo(location.hash === '#dun' ? 'dun' : (ls('ipg_tab') || 'main'));
 </script>
 </body>
 </html>

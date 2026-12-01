@@ -160,16 +160,18 @@
        이번 달부터 한 달씩, 모은 미정산 합이 미수금에 닿으면 멈춘다(최대 14달). */
     span: async function (q) {
       // 🔴 달력의 unpaid_amt 는 «그 달» 미정산이다 — 목표 합은 거래처 목록의 미수금(q.top)으로 (11월에 미정산 없는 메이크머닛이 빈칸 나온 사고)
-      var id = +q.id, now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, top = +q.top || null, acc = 0, ds = [];
+      var id = +q.id, now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, top = +q.top || null, acc = 0, ds = [], amts = [];
       for (var k = 0; k < 14; k++) {
         var c = await api('/clients/' + id + '/settlement-calendar?year=' + y + '&month=' + m);
         if (top === null) top = +c.unpaid_amt || 0;
-        (c.days || []).forEach(function (d) { if (+d.unpaid_amt) { ds.push(d.date); acc += +d.unpaid_amt; } });
+        (c.days || []).forEach(function (d) { if (+d.unpaid_amt) { ds.push(d.date); amts.push({ date: d.date, amt: +d.unpaid_amt }); acc += +d.unpaid_amt; } });
         if (acc >= top || !top) break;
         m--; if (!m) { m = 12; y--; }
       }
       ds.sort();
-      return { id: id, first: ds[0] || null, last: ds[ds.length - 1] || null, n: ds.length, full: acc >= top };
+      amts.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      // days = 날짜별 미정산 금액 (2026-12-01 독촉 탭 이미지용)
+      return { id: id, first: ds[0] || null, last: ds[ds.length - 1] || null, n: ds.length, full: acc >= top, days: amts };
     },
     /* 🔍 중복업체 (2026-11-19 신규업체메일링 몰 탭) — 상점마다 보드 «거래처 중복검색»(/clients/search)을 사업자번호·전화·메일·상호로 돌린다.
        검색 하나가 전 채널 거래처(items)·그룹 자회사(affiliates)·문제 업체(problem_vendors)를 같이 준다.
