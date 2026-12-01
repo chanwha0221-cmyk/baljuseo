@@ -3219,8 +3219,9 @@ function headerItems(raw){
   const dash = v => { const s = S(v); return (s === '-' || s === '_') ? '' : s; };   // 식봄은 빈칸을 '-' 로 준다
   // 🛍 테무 주소 = 배송 주 · 배송 도시 · 배송 주소 1 · 2 · 3 을 순서대로 (위 HDR_MAP 주석)
   const tI = ['배송 주', '배송 도시', '배송 주소 1', '배송 주소 2', '배송 주소 3'].map(k => head.indexOf(k));
+  const isTemu = tI[0] >= 0 && tI[2] >= 0;   // 📮 테무는 우편번호를 주소 앞에 안 붙인다 (홍팀장 2026-12-01 «우편번호는 안 넣어도 됨»)
   const temuAddr = (c, ad0) => {
-    if(tI[0] < 0 || tI[2] < 0) return ad0;
+    if(!isTemu) return ad0;
     const v = tI.map(i => (i >= 0 ? dash(c[i]) : ''));
     if(v[0] && v[3].indexOf(v[0]) === 0) return [v[3], v[4]].filter(Boolean).join(' ');   // 손댄 파일: 배송 주소 2 에 전체 주소
     return v.filter(Boolean).join(' ') || ad0;
@@ -3248,7 +3249,7 @@ function headerItems(raw){
       const st0 = stIdx >= 0 ? S(c[stIdx]) : '';
       if(hp.length > 1 && hm.every(Boolean) && !/취소|반품|교환/.test(st0)){
         const bq = parseInt(S(g('qty')).replace(/[^\d]/g, ''), 10) || 1;
-        let ad = temuAddr(c, g('addr')); const zp = S(g('zip')).replace(/[^\d]/g, '');
+        let ad = temuAddr(c, g('addr')); const zp = isTemu ? '' : S(g('zip')).replace(/[^\d]/g, '');
         if(zp && ad && ad.indexOf(zp) < 0) ad = '(' + zp + ')' + ad;
         hm.forEach(m => out.push({ biz:bizCell(g('biz')), name:S(m[1]), qty:String((parseInt(m[2], 10) || 1) * bq), rcv:rcvName(g('rcv')), addr:ad,
           tel:fmtTel(g('tel')) || g('tel'), msg:g('msg'), otel:fmtTel(g('otel')) || g('otel') }));
@@ -3300,7 +3301,7 @@ function headerItems(raw){
     /* 📮 우편번호가 따로 온 칸이면 주소 앞에 (우편번호) 로 붙인다 — 업체가 손으로 하던 그대로.
        주소 문자열에 이미 들어 있으면 두 번 붙이지 않는다. */
     let ad = temuAddr(c, g('addr'));
-    const zp = S(g('zip')).replace(/[^\d]/g, '');
+    const zp = isTemu ? '' : S(g('zip')).replace(/[^\d]/g, '');
     if(zp && ad && ad.indexOf(zp) < 0) ad = '(' + zp + ')' + ad;
     out.push({ biz:bizCell(g('biz')), name:nm, qty:q || '1', rcv:rcvName(g('rcv')), addr:ad, tel:fmtTel(g('tel')) || g('tel'), msg:g('msg'),
                otel:fmtTel(g('otel')) || g('otel') });   // ☎ 출고지(채널) 주문 연락처 — 있으면 이 번호로 나간다
