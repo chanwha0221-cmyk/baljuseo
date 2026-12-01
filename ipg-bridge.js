@@ -7,7 +7,8 @@
      dup    → (신규업체메일링) 상점 목록을 거래처 중복검색에 돌려 걸린 이유 — 읽기만
      extracands → (신규업체메일링) 상점 하나로 걸린 거래처 후보 + 이미 있는 추가 채널명 — 읽기만
      extraadd   → 고른 거래처에 추가 채널명 한 개 등록(보드 [+ 추가]와 같은 POST /clients/{id}/extra-names). 사람이 확인창 눌렀을 때만 온다
-   🔴 받는 곳은 도구 주소(TOOL) 하나뿐, 할 수 있는 일은 위 일곱뿐. 칠하기는 도구에서 사람이 [진행] 눌렀을 때만 온다. */
+     payacct·payfind → (💸 돌려줄 돈) 지난 계좌·신청 여부 — 읽기만 / paysave → 입금요청(단순환불) 한 건 저장, 사람이 확인창 눌렀을 때만
+   🔴 받는 곳은 도구 주소(TOOL) 하나뿐, 할 수 있는 일은 위 열뿐. 칠하기는 도구에서 사람이 [진행] 눌렀을 때만 온다. */
 (function () {
   if (window.__ipgb) return; window.__ipgb = 1;
   var TOOL = 'https://chanwha0221-cmyk.github.io';
@@ -64,6 +65,13 @@
     if (!j.ok) throw new Error('입금 내역을 못 읽었습니다 — ' + (j.why || '그룹웨어 로그인 확인'));
     return (j.rows || []).filter(function (x) { return x.io === 'IN' && String(x.hid) !== '1'; })
       .map(function (x) { return { id: x.id, dt: x.dt, name: x.name, amt: +x.amount, memo: x.memo || '' }; });
+  }
+
+  async function prList(st, ed) {
+    var j = await fetch('/gw2/payreq.php?a=list&co=board_xjVk44', { method: 'POST', credentials: 'same-origin', headers: { 'X-GW2': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ st: st, ed: ed, q: '', un: 0, all: 1 }) }).then(function (r) { return r.json(); });
+    if (!j.ok) throw new Error('입금요청을 못 읽었습니다 — ' + (j.why || '그룹웨어 로그인 확인'));
+    return j.rows || [];
   }
 
   var CMD = {
@@ -268,6 +276,44 @@
       if (!id || !name) throw new Error('거래처·이름이 비었습니다');
       await api('/clients/' + id + '/extra-names', { method: 'POST', body: JSON.stringify({ name: name }) });
       return { ok: 1 };
+    },
+    /* 💸 돌려줄 돈 (2026-12-01 홍팀장 «업체에 줘야 할 금액 넣어두고, 요청을 해야 마무리 — 그룹웨어 입금요청에 양식 그대로 바로 신청»)
+       payacct  → 그 업체 지난 입금요청에서 은행·예금주·계좌(가장 최근) + 요청자 이름 — 읽기만
+       payfind  → 적어 둔 건마다 그룹웨어에 이미 신청됐나(단순환불·금액 같음·적은 날 이후·업체명) — 읽기만
+       paysave  → 입금요청 한 건 저장(그룹웨어 [저장]과 같은 POST a=save). 도구에서 사람이 확인창 눌렀을 때만 온다 */
+    payacct: async function (q) {
+      var name = nkName(q.name), now = new Date(), st = new Date(now); st.setFullYear(st.getFullYear() - 2);
+      var pr = await prList(ymd(st), ymd(now));
+      var who = (pr.filter(function (x) { return x.mine && x.who; })[0] || {}).who || '';
+      var hit = name.length >= 2 ? pr.filter(function (x) {
+        return x.acct && [x.co, String(x.tg || '').replace(/^[^-]*-\s*/, '')].some(function (n) { return nkName(n) === name; });
+      }).sort(function (a, b) { return String(b.d) < String(a.d) ? -1 : 1; })[0] : null;
+      return { who: who, acct: hit ? { d: hit.d, co: hit.co, tg: hit.tg, bank: hit.bank, hd: hit.hd, acct: String(hit.acct) } : null };
+    },
+    payfind: async function (q) {
+      var items = q.items || [], now = new Date();
+      if (!items.length) return [];
+      var st = items.reduce(function (a, it) { return it.since < a ? it.since : a; }, ymd(now));
+      var pr = await prList(st, ymd(now));
+      return items.map(function (it) {
+        var nm = nkName(it.co);
+        var r = pr.filter(function (x) {
+          return x.rs === '단순환불' && +x.amt === +it.amt && String(x.d) >= it.since &&
+            [x.co, String(x.tg || '').replace(/^[^-]*-\s*/, '')].some(function (n) { return nkName(n) === nm; });
+        })[0];
+        return { key: it.key, row: r ? { id: r.id, d: r.d, paid: !!r.paid, pd: r.pd || '' } : null };
+      });
+    },
+    paysave: async function (q) {
+      var x = q.x || {};
+      if (x.rs !== '단순환불') throw new Error('목적은 단순환불만');
+      if (!(+String(x.amt).replace(/\D/g, '') > 0)) throw new Error('금액이 비었습니다');
+      if (!x.co || !x.bank || !x.hd || !/^\d{6,}$/.test(String(x.acct))) throw new Error('업체·은행·예금주·계좌를 확인해 주세요');
+      var body = { id: 0, d: x.d, co: x.co, who: x.who, rs: '단순환불', tg: x.tg, amt: x.amt, bank: x.bank, acct: String(x.acct), hd: x.hd, rm: x.rm || '', tax: 0, rf: 0, fix: 0, biz: '' };
+      var j = await fetch('/gw2/payreq.php?a=save&co=board_xjVk44', { method: 'POST', credentials: 'same-origin', headers: { 'X-GW2': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+      if (!j.ok) throw new Error(j.why || '그룹웨어가 저장을 거절했습니다');
+      return { ok: 1, note: j.note || '' };
     },
     apply: async function (q) {
       var id = +q.id, out = [];
