@@ -1047,7 +1047,7 @@ function abRealTxt(c){
   const col = R.net === c.unpaid ? '#111' : R.net <= 0 ? '#2d7a3a' : R.net < c.unpaid ? '#1b4fb3' : '#c0262d';
   const sub = R.unpainted.length ? `<br><span class="hint">안 칠한 입금 ${won(R.unpainted.reduce((s, d) => s + d.amt, 0))}</span>` : '';
   const warn = R.odd.some(o => o.diff) ? ' ⚠' : '';
-  return `<span title="${tip}" style="color:${col};cursor:help"><b>${R.net < 0 ? '+' + won(-R.net) : won(R.net)}</b>${warn}</span>${sub}`;
+  return `<span title="${tip}" style="color:${col};cursor:help"><b>${R.net < 0 ? '+' + won(-R.net) + ' 더' : won(R.net)}</b>${warn}</span>${sub}`;
 }
 function abSort(k){ AB.sort = AB.sort.k === k ? {k, d:-AB.sort.d} : {k, d: k === 'unpaid' || k === 'real' ? -1 : 1}; abDraw(); }
 function abDraw(){
@@ -1653,7 +1653,7 @@ async function dunCheck(){
       const odd = cu.blocks.filter(b => b.st === 'short' || b.st === 'over' || b.st === 'nomatch' || (b.tail && b.dep));
       DUN.res[c.id] = {net:cu.net, from: fb ? (fb.from || (fb.dep && fb.dep.date) || '') : '', msg:buildMsg(), img:$('cv').toDataURL('image/png'),
         unpainted:unpainted.map(d => ({date:d.date, name:d.name || '', amt:d.amt})), refPaid:cu.refPaid,
-        odd:odd.map(b => ({label: b.from ? rangeLabel(b) : '', amt:b.amt, dep: b.dep ? (b.dep.parts || [b.dep]).map(d => kDate(d.date) + ' ' + won(d.amt)).join(' + ') : '', diff:b.diff}))};
+        odd:odd.map(b => ({label: b.rs && b.rs.length && b.from ? rangeLabel(b) : '', amt:b.amt, dep: b.dep ? (b.dep.parts || [b.dep]).map(d => kDate(d.date) + ' ' + won(d.amt)).join(' + ') : '', diff:b.diff}))};
       if(keep){ AB.cur = keep; abFill(); } else { AB.cur = null; $('resPanel').style.display = 'none'; }
     }catch(e){ DUN.res[c.id] = {err:e.message}; }
     abDraw();
