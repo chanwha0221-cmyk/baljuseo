@@ -1625,13 +1625,15 @@ async function dunCheck(){
     try{
       const v = await brCall('vendor', {id:c.id, top:c.unpaid});
       AB.cur = {c, v}; abFill();
-      const cu = CUR, an = AB.cur.anchor, ancIds = new Set(an ? an.deps.map(d => d.src.id) : []);
-      const lastDone = v.lastDone ? dashD(v.lastDone) : '';
-      const unpainted = (AB.cur.deps || []).filter(d => !ancIds.has(d.id) && d.dt.slice(0,10) > (an ? an.to : lastDone));
+      const cu = CUR, un = new Set(v.days.map(d => dashD(d.date)));
+      /* 안 칠한 입금 = 미정산 날(달력에 안 칠한 날) 몫으로 짝지어진 입금만. 이미 칠한 날 몫 입금은 빼야 «보드 미수 − 안 칠한 입금»이 맞다
+         (시엘리마켓 11/21 267,800 은 칠한 11/9~20 몫 — 덜 들어온 55,800 은 «칠했지만 덜 들어온 돈»으로 따로) */
+      const unpainted = [];
+      cu.blocks.forEach(b => { if(b.dep && b.rs && b.rs.some(r => un.has(r.date))) (b.dep.parts || [b.dep]).forEach(d => unpainted.push(d)); });
       const fb = cu.firstBad >= 0 ? cu.blocks[cu.firstBad] : null;
       const odd = cu.blocks.filter(b => b.st === 'short' || b.st === 'over' || b.st === 'nomatch' || (b.tail && b.dep));
       DUN.res[c.id] = {net:cu.net, from: fb ? (fb.from || (fb.dep && fb.dep.date) || '') : '', msg:buildMsg(), img:$('cv').toDataURL('image/png'),
-        unpainted:unpainted.map(d => ({date:d.dt.slice(0,10), name:d.name, amt:d.amt})), refPaid:cu.refPaid,
+        unpainted:unpainted.map(d => ({date:d.date, name:d.name || '', amt:d.amt})), refPaid:cu.refPaid,
         odd:odd.map(b => ({label: b.from ? rangeLabel(b) : '', amt:b.amt, dep: b.dep ? (b.dep.parts || [b.dep]).map(d => kDate(d.date) + ' ' + won(d.amt)).join(' + ') : '', diff:b.diff}))};
     }catch(e){ DUN.res[c.id] = {err:e.message}; }
     dunDraw();
@@ -1700,8 +1702,10 @@ function dunExplain(r){
   if(!R) return DUN.busy ? '<div class="hint" style="margin-top:4px">🔍 입금 대조 대기…</div>' : '';
   if(R.err) return `<div class="hint" style="margin-top:4px;color:#c0262d">대조 못 함(${esc(R.err)}) — 보드 미수금 그대로</div>`;
   const L = [];
-  if(R.unpainted.length) L.push(`보드 미수 ${won(c.unpaid)} − 달력에 안 칠한 입금 ${R.unpainted.map(d => `${kDate(d.date)} ${esc(d.name)} ${won(d.amt)}`).join(', ')} → <b>실제 남은 ${won(R.net)}원</b>`);
-  else L.push(`달력에 안 칠한 입금 없음 — 보드 미수 ${won(c.unpaid)}${R.net !== c.unpaid ? ` · 대조 결과 ${won(R.net)}원` : ''}`);
+  const uSum = R.unpainted.reduce((s, d) => s + d.amt, 0), extra = R.net - (c.unpaid - uSum);
+  const ex = extra ? ` ${extra > 0 ? '+' : '−'} 이미 칠한 날 차액 ${won(Math.abs(extra))}${extra > 0 ? '(칠했지만 덜 들어옴)' : '(더 들어옴·환불)'}` : '';
+  if(R.unpainted.length) L.push(`보드 미수 ${won(c.unpaid)} − 달력에 안 칠한 입금 ${R.unpainted.map(d => `${kDate(d.date)} ${esc(d.name)} ${won(d.amt)}`).join(', ')}${ex} → <b>실제 남은 ${won(R.net)}원</b>`);
+  else L.push(`달력에 안 칠한 입금 없음 — 보드 미수 ${won(c.unpaid)}${ex}${extra ? ` → <b>실제 남은 ${won(R.net)}원</b>` : ''}`);
   if(R.refPaid) L.push(`↩ 환불 ${won(R.refPaid)}원 반영됨`);
   R.odd.forEach(o => {
     if(!o.diff) return;
