@@ -3072,7 +3072,10 @@ function rowsFromConverted(cols){
 const HDR_MAP = {
   /* 🛍 테무 «Order report» (홍팀장 2026-11-25) — 맨 위 5줄이 발송 주의문, 6번째 줄이 머리글, 52칸.
      칸 이름에 띄어쓰기가 있다: 제품 이름 · 발송할 수량(구매 수량 − 취소) · 수령인 이름 · 수령인 전화번호(+82 010 …) ·
-     배송 주소 2(시·도부터 전체 — 배송 주소 1 은 시·도가 빠짐) · 배송 우편번호(…). 맨 끝 «배송 주소» 칸은 주소가 아니라 이름이 들어 있어 안 본다. */
+     배송 우편번호(…). 맨 끝 «배송 주소» 칸은 주소가 아니라 이름이 들어 있어 안 본다.
+     🏠 주소는 칸 5개를 순서대로 잇는다 (홍팀장 2026-12-01 원본 파일): 배송 주 · 배송 도시 · 배송 주소 1 · 2 · 3
+        → «대구광역시 북구 동북로57길 2 주택1층가계». 11-25 파일은 손댄 것이라 배송 주소 2 에 전체 주소가 있었다 —
+        그 꼴(배송 주소 2 가 시·도로 시작)이면 예전대로 배송 주소 2(+3) 를 쓴다. 아래 temuAddr. */
   name: ['상품명', '제품명', '품목명', '상품이름', '등록상품명', '제품 이름'],
   qty : ['수량', '주문수량', '개수', '구매수', '발송할 수량', '구매 수량'],
   /* 🏷 '성함' — 티알에스큐 (홍팀장 2026-09-04).
@@ -3214,6 +3217,14 @@ function headerItems(raw){
     return s; };
   const stIdx = head.findIndex(x => x.indexOf('배송상태') === 0 || x === '주문상태' || x === '주문 상태' || x === '상태');
   const dash = v => { const s = S(v); return (s === '-' || s === '_') ? '' : s; };   // 식봄은 빈칸을 '-' 로 준다
+  // 🛍 테무 주소 = 배송 주 · 배송 도시 · 배송 주소 1 · 2 · 3 을 순서대로 (위 HDR_MAP 주석)
+  const tI = ['배송 주', '배송 도시', '배송 주소 1', '배송 주소 2', '배송 주소 3'].map(k => head.indexOf(k));
+  const temuAddr = (c, ad0) => {
+    if(tI[0] < 0 || tI[2] < 0) return ad0;
+    const v = tI.map(i => (i >= 0 ? dash(c[i]) : ''));
+    if(v[0] && v[3].indexOf(v[0]) === 0) return [v[3], v[4]].filter(Boolean).join(' ');   // 손댄 파일: 배송 주소 2 에 전체 주소
+    return v.filter(Boolean).join(' ') || ad0;
+  };
   const out = [], skipped = [], warns = [];
   for(let i = hr + 1; i < lines.length; i++){
     const c = cut(lines[i]);
@@ -3237,7 +3248,7 @@ function headerItems(raw){
       const st0 = stIdx >= 0 ? S(c[stIdx]) : '';
       if(hp.length > 1 && hm.every(Boolean) && !/취소|반품|교환/.test(st0)){
         const bq = parseInt(S(g('qty')).replace(/[^\d]/g, ''), 10) || 1;
-        let ad = g('addr'); const zp = S(g('zip')).replace(/[^\d]/g, '');
+        let ad = temuAddr(c, g('addr')); const zp = S(g('zip')).replace(/[^\d]/g, '');
         if(zp && ad && ad.indexOf(zp) < 0) ad = '(' + zp + ')' + ad;
         hm.forEach(m => out.push({ biz:bizCell(g('biz')), name:S(m[1]), qty:String((parseInt(m[2], 10) || 1) * bq), rcv:rcvName(g('rcv')), addr:ad,
           tel:fmtTel(g('tel')) || g('tel'), msg:g('msg'), otel:fmtTel(g('otel')) || g('otel') }));
@@ -3288,7 +3299,7 @@ function headerItems(raw){
       warns.push(nm + ' — 수량 ' + base + '개로 들어왔습니다. 맞는지 확인해 주세요.');
     /* 📮 우편번호가 따로 온 칸이면 주소 앞에 (우편번호) 로 붙인다 — 업체가 손으로 하던 그대로.
        주소 문자열에 이미 들어 있으면 두 번 붙이지 않는다. */
-    let ad = g('addr');
+    let ad = temuAddr(c, g('addr'));
     const zp = S(g('zip')).replace(/[^\d]/g, '');
     if(zp && ad && ad.indexOf(zp) < 0) ad = '(' + zp + ')' + ad;
     out.push({ biz:bizCell(g('biz')), name:nm, qty:q || '1', rcv:rcvName(g('rcv')), addr:ad, tel:fmtTel(g('tel')) || g('tel'), msg:g('msg'),
