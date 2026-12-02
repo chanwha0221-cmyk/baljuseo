@@ -564,7 +564,11 @@ function run(){
   const d0 = dpick !== undefined && dpick !== '' ? Math.min(+dpick, used.length) : 0;
   const inDeps0 = used.slice(d0);
   LINKS = loadLinks();
-  const m = matchAll(sIn, inDeps0, refs, LINKS);
+  /* ⚓ 시작점 짝은 표에서도 그대로 묶는다 (2026-12-02 홍팀장 동글지구 입금 요청 «이게 맞냐» — 부분입금 날(11/27)은 받은 몫·남은 몫이
+     같은 날짜라 표에서 한 줄로 더해져, 시작점 입금 4,208,300 이 ±10% 근사로 붙고 12/1 36,600 은 «더 들어옴»이 됐다 → 미입금이 1,155,200 으로 줄어 나감) */
+  const an = AB_FULL && AB.cur && AB.cur.anchor;
+  const links = an ? LINKS.concat([{d: an.deps.map(x => dkey(x)), s: sIn.filter(s => s.date >= an.from && s.date <= an.to).map(s => s.date)}]) : LINKS;
+  const m = matchAll(sIn, inDeps0, refs, links);
   const B = buildBlocks(sIn, inDeps0, m, refs);
   let refPaid = refs.filter((r, ri) => m.rUsed[ri]).reduce((s,r) => s+r.amt, 0);   // 입금과 짝지은 환불
   let blocks = tailMerge(B.blocks);
