@@ -1187,7 +1187,7 @@ async function abPick(id){
    닻이 없으면 예전처럼 «마지막으로 칠한 날 다음 날» 입금부터. */
 function abAnchor(v, deps){
   const first = v.days.length ? dashD(v.days[0].date) : '9999';
-  const S = [...(v.hist || []).map(d => ({date:dashD(d.date), amt:d.amt, h:1})), ...v.days.map(d => ({date:dashD(d.date), amt:d.amt}))]
+  const S = [...(v.hist || []).map(d => ({date:dashD(d.date), amt:d.amt, h:1, p:d.p ? 1 : 0})),...v.days.map(d => ({date:dashD(d.date), amt:d.amt}))]
     .sort((a,b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   const D = deps.map(d => ({date:d.dt.slice(0,10), amt:d.amt, name:d.name, src:d}));
   const m = matchAll(S, D, [], []);
@@ -1207,7 +1207,8 @@ function abAnchor(v, deps){
     const dis = [...(p.merge || []), di];
     if(dis.reduce((s,i) => s + D[i].amt, 0) !== p.ids.reduce((s,i) => s + S[i].amt, 0)) return;   // ±10% 근사 짝은 닻이 못 됨
     const lastS = Math.max(...p.ids), lastD = Math.max(...dis);
-    if(S[lastS].date >= first || p.ids.some(i => !S[i].h)) return;   // 미정산 날을 먹은 짝은 닻이 아님
+    // 미정산 날을 먹은 짝은 닻이 아님 — 단 부분입금 날의 «받은 몫»(p)은 그 날이 첫 미정산 날이어도 닻이 된다 (12-02 동글지구 11/27)
+    if(S[lastS].date > first || (S[lastS].date === first && !S[lastS].p) || p.ids.some(i => !S[i].h)) return;
     if(!best || lastS > best.s) best = {s:lastS, d:lastD, ids:p.ids.slice().sort((a,b) => a-b), dis:dis.slice().sort((a,b) => a-b), from:S[Math.min(...p.ids)].date, to:S[lastS].date, deps:dis.map(i => D[i])};
   });
   /* 닻 뒤에 들어왔어도 닻 앞 정산 몫인 입금은 닻 쪽으로 끌어온다 (2026-11-30 대상수산 — 11/26 정산을 11/30 1,962,300 이 냈는데

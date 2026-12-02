@@ -95,7 +95,12 @@
         var c = await api('/clients/' + id + '/settlement-calendar?year=' + y + '&month=' + m);
         if (top === null) top = +c.unpaid_amt || 0;
         (c.days || []).forEach(function (d) {
-          if (+d.unpaid_amt) { days.push({ date: d.date, amt: +d.unpaid_amt, tot: +d.total_amt }); acc += +d.unpaid_amt; }
+          if (+d.unpaid_amt) {
+            days.push({ date: d.date, amt: +d.unpaid_amt, tot: +d.total_amt }); acc += +d.unpaid_amt;
+            /* 부분입금(adj_chk 'A')으로 받은 몫은 «칠한 정산»으로 따로 싣는다 (2026-12-02 동글지구·시엘리마켓 — 받은 몫을 몰라서
+               그 입금이 «안 칠한 입금»으로 또 빠져 독촉 남은 돈이 보드보다 작게 나왔다). 도구가 닻 짝으로 쓴다 */
+            if (d.adj_chk === 'A' && +d.dep_amt > 0) hist.push({ date: d.date, amt: +d.dep_amt, p: 1 });
+          }
           else if (+d.total_amt) { done.push(d.date); hist.push({ date: d.date, amt: +d.total_amt }); }
         });
         var minU = days.length ? days.reduce(function (a, d) { return d.date < a ? d.date : a; }, '99999999') : ymd(now);
