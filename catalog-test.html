@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.292</title>
+<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.293</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -3963,7 +3963,9 @@ function lowmWhy(r,won,uMax){
   else if(+r.base>0&&+r.sell<+r.base&&!lowmSafe(r,uMax))out.push('🔴 판매가 '+won(r.sell)+' &lt; 공급가 '+won(r.base)+(+r.cost>0?' (원가 '+won(r.cost)+' 대비 마진 '+won(r.sell-r.cost)+'원)':''));
   if(r.high)out.push('📈 고마진 '+r.rate+'% — 원가 '+won(r.cost)+'원(원가 택배비 포함) 대비 마진 '+won(r.margin)+'원 · 원가·판매가가 맞는지 확인');
   if(r.inv)out.push('⚖️ 규격 역전 — '+esc(r.inv)+' '+won(r.invSell)+'원보다 비쌈');
-  return out.length?'<br>'+out.map(t=>'<span style="font-size:11.5px;color:'+(t.indexOf('📈')===0?'#1d4ed8':'#b91c1c')+';font-weight:700">'+t+'</span>').join('<br>'):'';
+  /* ⏳ 내일 판매가 바뀜 예약(masterc 변동사항 적용일 오늘 뒤) — 원가 먼저, 판매가는 다음 날 (12-02 홍팀장 «특별단가 넣으면 내일 또 지워야») */
+  if(r.fut){const f=r.fut,nr=+r.cost>0?Math.round((f.to-r.cost)/f.to*1000)/10:null;out.push('⏳ '+(+f.day.slice(4,6))+'/'+(+f.day.slice(6,8))+' 판매가 '+won(f.from)+' → '+won(f.to)+' 예약됨'+(nr!=null?' · 그날 마진율 '+nr+'%':'')+(nr!=null&&nr>=6?' — 기다리면 풀림, 특별단가 넣지 말 것':''));}
+  return out.length?'<br>'+out.map(t=>'<span style="font-size:11.5px;color:'+(t.indexOf('📈')===0?'#1d4ed8':t.indexOf('⏳')===0?'#a16207':'#b91c1c')+';font-weight:700">'+t+'</span>').join('<br>'):'';
 }
 function lowmSafe(r,uMax){ return !r.inv && +r.cost>0 && +r.sell>+r.cost && +r.rate>=(+uMax||6); }   // ⚖️ 규격 역전(inv)은 마진과 상관없이 확인 대상 (11-09)
 function lowmLoss(rows,uMax){return rows.filter(r=>lowmSafe(r,uMax)?false:(r.urgent!=null?!!r.urgent:(!r.okd&&lowmIsLoss(r))));}
