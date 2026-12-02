@@ -1332,7 +1332,18 @@ function abFill(){
      10/2 11,000 은 이미 칠한 9/7 정산 몫인데, 지난 정산을 45일(9/18~)만 가져와 9/7 을 못 보고 «더 들어온 돈»으로 대조에 넣어
      업체에 11,000 빼고 입금하라고 안내했다). 칠한 날 = 그 돈은 이미 정리된 것. 첫 미정산 날 이후 입금만 이번 대조. */
   const firstUn = v.days.length ? dashD(v.days[0].date) : '';
-  const deps = an ? an.deps : all.filter(d => d.dt.slice(0,10) > lastDone && (!firstUn || d.dt.slice(0,10) >= firstUn));
+  /* 단, 그 «앞 입금»을 넣었을 때 미정산 날 앞쪽부터의 정산 합과 원 단위로 딱 맞으면 선입금이다 → 넣는다
+     (2026-12-02 홍팀장 로드하우스 «47000원은 칠해도 되잖아» — 11/22 30,000 + 11/29 17,000 = 11/23 정산 47,000 인데 11/22 가 빠져 부분입금으로 칠함) */
+  let deps = an ? an.deps : all.filter(d => d.dt.slice(0,10) > lastDone && (!firstUn || d.dt.slice(0,10) >= firstUn));
+  if(!an && firstUn){
+    const pre = all.filter(d => d.dt.slice(0,10) > lastDone && d.dt.slice(0,10) < firstUn);
+    if(pre.length){
+      const sPre = new Set(); let a = 0; v.days.forEach(d => { a += d.amt; sPre.add(a); });
+      let b = pre.reduce((s, d) => s + d.amt, 0), hit = sPre.has(b);
+      for(let i = 0; !hit && i < deps.length; i++){ b += deps[i].amt; hit = sPre.has(b); }
+      if(hit) deps = [...pre, ...deps];
+    }
+  }
   const settles = an ? an.settles : v.days.map(d => ({date:dashD(d.date), amt:d.amt}));
   AB.cur.deps = deps; AB.cur.anchor = an ? an.anchor : null;
   AB.cur.others = [...new Set(v.deps.filter(d => !abHit(d.name, c) && !AB.cur.guess[d.id]).map(d => d.name))];
