@@ -1004,13 +1004,40 @@ window.addEventListener('message', ev => {
   const w = WAIT[ev.data.rid]; if(w){ delete WAIT[ev.data.rid]; w(ev.data); }
 });
 function abStat(t, bad){ $('abStat').innerHTML = t; $('abStat').style.color = bad ? '#c0262d' : '#777'; }
-function brSend(cmd, extra = {}, ms = 180000){
+function brSendTo(W, cmd, extra = {}, ms = 180000){
   return new Promise((res, rej) => {
-    if(!BR || BR.closed) return rej(new Error('보드 창이 닫혔습니다 — [🔌 보드 연결]을 다시 눌러 주세요'));
+    if(!W || W.closed) return rej(new Error('연결 창이 닫혔습니다 — 다시 눌러 주세요'));
     const rid = ++RID, t = setTimeout(() => { delete WAIT[rid]; rej(new Error('응답 없음')); }, ms);
     WAIT[rid] = d => { clearTimeout(t); d.err ? rej(new Error(d.err)) : res(d.data !== undefined ? d.data : d); };
-    BR.postMessage({ipgb:1, rid, cmd, ...extra}, BR_O);
+    W.postMessage({ipgb:1, rid, cmd, ...extra}, BR_O);
   });
+}
+const brSend = (cmd, extra, ms) => brSendTo(BR, cmd, extra, ms);
+/* 💸 돌려줄 돈은 보드(mastercco-ext) 말고 그룹웨어 입금요청 화면을 «ipgpay» 창으로 연다
+   (2026-12-02 홍팀장 «저기 정보가 다 있는데 ext를 왜 여는데» — 확장 1.6.1 이 payreq.php 에도 다리를 꽂는다) */
+const PAY_URL = 'https://service.masterc.co.kr/gw2/payreq.php?co=board_xjVk44';
+let PW = null, PW_OK = false;
+async function payOpen(){
+  if(PW && !PW.closed && PW_OK) return true;
+  PW_OK = false;
+  if(!PW || PW.closed){
+    PW = window.open('', 'ipgpay', 'width=1100,height=760');
+    if(!PW){ rfStat('팝업이 막혔습니다 — 주소창 오른쪽에서 팝업 허용 후 다시', 1); return false; }
+    try{ PW.location.href = PAY_URL; }catch(e){ PW = window.open(PAY_URL, 'ipgpay', 'width=1100,height=760'); }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  rfStat('입금요청 창 여는 중…');
+  for(let i = 0; i < 120; i++){
+    try{ const d = await brSendTo(PW, 'ping', {}, 1500); if(d.pong){ PW_OK = true; rfStat(''); return true; } }
+    catch(e){ if(PW.closed){ rfStat('입금요청 창이 닫혔습니다', 1); return false; }
+      if(i === 10) rfStat('입금요청 창이 대답이 없습니다 — 그룹웨어 로그인, 크롬 확장 «마스터 수량대조»가 1.6.1 인지 확인(chrome://extensions → 🔄)', 1); }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  return false;
+}
+async function payCall(cmd, extra = {}){
+  try{ return await brSendTo(PW, cmd, extra, 45000); }
+  catch(e){ if(!/응답 없음/.test(e.message)) throw e; PW_OK = false; if(!(await payOpen())) throw e; return await brSendTo(PW, cmd, extra, 90000); }
 }
 async function brOpen(){
   if(BR && !BR.closed && BR_OK) return true;
@@ -1885,10 +1912,10 @@ function rfStat(t, bad){ $('rfStat').innerHTML = t; $('rfStat').style.color = ba
 async function rfAcct(force){
   const co = $('rfCo').value.trim(); if(co.length < 2) return;
   if(!force && $('rfAcct').value) return;
-  if(!(await brOpen())){ rfStat('보드 연결이 안 돼서 계좌는 직접 넣어 주세요', 1); return; }
+  if(!(await payOpen())){ rfStat('입금요청 창 연결이 안 돼서 계좌는 직접 넣어 주세요', 1); return; }
   rfStat('지난 입금요청에서 계좌 찾는 중…');
   try{
-    const j = await brCall('payacct', {name:co}); if(j.who) RF.who = j.who;
+    const j = await payCall('payacct', {name:co}); if(j.who) RF.who = j.who;
     if(!j.acct){ rfStat(`«${esc(co)}» 지난 입금요청이 없음 — 은행·예금주·계좌 직접 넣기`); return; }
     $('rfBank').value = j.acct.bank; $('rfHd').value = j.acct.hd; $('rfAcct').value = j.acct.acct;
     rfStat(`🏦 ${rfMd(j.acct.d)} 입금요청 계좌로 채움 (${esc(j.acct.bank)} · ${esc(j.acct.hd)}) — 다르면 고치기`);
@@ -1918,20 +1945,20 @@ function rfDel(k){
 // 💸 신청 — 그룹웨어 입금요청 기본 양식(목적 단순환불·출금 기업2·요청자 본인) + 금액·은행·예금주·계좌
 async function rfReq(k){
   const it = RF.items.find(x => x.k === k); if(!it || RF.busy) return;
-  if(!(await brOpen())){ alert('보드 연결이 안 됐습니다 — [🔌 보드 연결] 창 확인'); return; }
+  if(!(await payOpen())){ alert('입금요청 창 연결이 안 됐습니다 — 뜬 그룹웨어 입금요청 창 확인'); return; }
   if(!it.bank || !it.hd || !it.acct){
-    try{ const j = await brCall('payacct', {name:it.co}); if(j.who) RF.who = j.who;
+    try{ const j = await payCall('payacct', {name:it.co}); if(j.who) RF.who = j.who;
       if(j.acct){ it.bank = it.bank || j.acct.bank; it.hd = it.hd || j.acct.hd; it.acct = it.acct || j.acct.acct; } }catch(e){}
     if(!it.bank || !it.hd || !it.acct){ alert(`${it.co} 은행·예금주·계좌가 없습니다 — [✏️ 고치기]로 넣어 주세요`); return; }
   }
-  if(!RF.who){ try{ const j = await brCall('payacct', {name:''}); RF.who = j.who; }catch(e){} }
+  if(!RF.who){ try{ const j = await payCall('payacct', {name:''}); RF.who = j.who; }catch(e){} }
   const x = {d:dunToday(), co:it.co, who:RF.who || '홍찬화', rs:'단순환불', tg:'기업2 - ' + it.co, amt:won(it.amt), bank:it.bank, hd:it.hd, acct:it.acct, rm:''};
   if(!confirm(`그룹웨어 입금요청에 신청할까요?\n\n날짜 ${x.d}\n회사 ${x.co}\n요청자 ${x.who}\n목적 단순환불\n금액 ${x.amt}원\n대상 ${x.tg}\n은행 ${x.bank}\n예금주 ${x.hd}\n계좌 ${x.acct}`)) return;
   RF.busy = true; rfDraw();
   try{
-    const j = await brCall('paysave', {x});
+    const j = await payCall('paysave', {x});
     // 방금 넣은 줄 번호 확인
-    let row = null; try{ const f = await brCall('payfind', {items:[{key:k, co:it.co, amt:it.amt, since:it.at}]}); row = f[0] && f[0].row; }catch(e){}
+    let row = null; try{ const f = await payCall('payfind', {items:[{key:k, co:it.co, amt:it.amt, since:it.at}]}); row = f[0] && f[0].row; }catch(e){}
     await rfSave(a => { const t = a.find(y => y.k === k); if(t){ Object.assign(t, {st:'done', bank:it.bank, hd:it.hd, acct:rfMask(it.acct), rq:row || {d:rfYmd()}, by:'tool'}); } });
     toast(`💸 ${it.co} ${won(it.amt)}원 입금요청 신청됨` + (j.note ? ' — ' + j.note : ''));
   }catch(e){ alert('신청 못 함: ' + e.message); }
@@ -1939,11 +1966,11 @@ async function rfReq(k){
 }
 // 그룹웨어에서 직접 신청한 것·지급 끝난 것 확인
 async function rfSync(){
-  if(!BR_OK || !RF.loaded) return;
+  if(!PW_OK || !RF.loaded) return;
   const look = RF.items.filter(x => x.st === 'wait' || (x.st === 'done' && x.rq && !x.rq.paid));
   if(!look.length) return;
   try{
-    const f = await brCall('payfind', {items:look.map(x => ({key:x.k, co:x.co, amt:x.amt, since:x.at}))});
+    const f = await payCall('payfind', {items:look.map(x => ({key:x.k, co:x.co, amt:x.amt, since:x.at}))});
     const hit = f.filter(r => r.row); if(!hit.length) return;
     const chg = hit.filter(r => { const t = RF.items.find(y => y.k === r.key); return t && (t.st === 'wait' || !t.rq || t.rq.paid !== r.row.paid); });
     if(chg.length) await rfSave(a => chg.forEach(r => { const t = a.find(y => y.k === r.key); if(t){ if(t.st === 'wait'){ t.st = 'done'; t.acct = rfMask(t.acct); t.by = t.by || 'gw'; } t.rq = r.row; } }));

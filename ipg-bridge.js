@@ -18,8 +18,10 @@
   var dash = function (s) { return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8); };
   var toD = function (s) { return new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)); };
   var ok = false;
+  /* 💸 그룹웨어 입금요청 창(gw2/payreq.php, «ipgpay»)이면 pay* 만 — 보드 토큰 없이 그룹웨어 쿠키로 (26-12-02 홍팀장 «저기 정보가 다 있는데 ext를 왜 여는데») */
+  var GW = /^\/gw2\//.test(location.pathname), NM = GW ? 'ipgpay' : 'ipgbridge';
   /* 창 이름을 지킨다 — 보드가 이름을 지우면 입금확인이 이 창을 못 찾고 새 창을 또 띄운다(26-11-17 «창이 하나씩 더 생긴다») */
-  setInterval(function () { if (window.name !== 'ipgbridge') window.name = 'ipgbridge'; }, 1000);
+  setInterval(function () { if (window.name !== NM) window.name = NM; }, 1000);
 
   // 작은 표시 — 이 창이 다리라는 걸 사람이 알게
   function badge(t, bad) {
@@ -29,6 +31,7 @@
   }
 
   (async function wait() {
+    if (GW) { ok = true; badge('💸 입금요청 연결됨 (닫지 마세요)'); return; }
     for (var i = 0; i < 600; i++) {
       try { if (typeof api === 'function') { await api('/auth/me'); ok = true; badge('연결됨 (닫지 마세요)'); return; } } catch (e) { if (i === 3) badge('보드에 로그인해 주세요', true); }
       await sleep(1000);
@@ -334,9 +337,9 @@
     var d = ev.data, reply = function (m) { try { ev.source.postMessage(Object.assign({ ipgb: 2, rid: d.rid }, m), TOOL); } catch (e) {} };
     if (d.cmd === 'ping') { reply({ pong: ok }); return; }
     if (!ok) { reply({ err: '보드에 로그인해 주세요 (연결 창)' }); return; }
-    if (!CMD[d.cmd]) { reply({ err: '모르는 부탁' }); return; }
+    if (!CMD[d.cmd] || (GW && !/^pay/.test(d.cmd))) { reply({ err: '모르는 부탁' }); return; }
     badge('작업 중…');
-    try { reply({ data: await CMD[d.cmd](d) }); badge('연결됨 (닫지 마세요)'); }
+    try { reply({ data: await CMD[d.cmd](d) }); badge(GW ? '💸 입금요청 연결됨 (닫지 마세요)' : '연결됨 (닫지 마세요)'); }
     catch (e) { reply({ err: e.message || String(e) }); badge('오류 — ' + (e.message || e), true); }
   });
 })();
