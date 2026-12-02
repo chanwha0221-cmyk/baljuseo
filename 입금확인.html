@@ -570,6 +570,9 @@ function run(){
   const links = an ? LINKS.concat([{d: an.deps.map(x => dkey(x)), s: sIn.filter(s => s.date >= an.from && s.date <= an.to).map(s => s.date)}]) : LINKS;
   const m = matchAll(sIn, inDeps0, refs, links);
   const B = buildBlocks(sIn, inDeps0, m, refs);
+  // 시작점 짝 줄은 뒤 덩어리(tailMerge·flowSplit)에 섞지 않는다 — 섞이면 입금 한 건씩 다시 쪼개져 위 사고가 그대로 난다
+  if(an){ const ak = new Set(an.deps.map(x => dkey(x)));
+    B.blocks.forEach(b => { const ps = b.dep ? (b.dep.parts || [b.dep]) : []; if(ps.length && ps.every(p => ak.has(dkey(p)))) b.anc = true; }); }
   let refPaid = refs.filter((r, ri) => m.rUsed[ri]).reduce((s,r) => s+r.amt, 0);   // 입금과 짝지은 환불
   let blocks = tailMerge(B.blocks);
   if(AB_FULL) blocks = blocks.flatMap(b => b.tail ? flowSplit(b) : [b]);   // 보드 자동 대조: 미정산 덩어리를 입금 한 건씩 흐름으로
@@ -667,7 +670,7 @@ function tailMerge(blocks){
   const out = []; let seg = [], refs = [];
   const flush = () => { if(seg.length) out.push(segMerge(seg)); out.push(...refs); seg = []; refs = []; };
   blocks.forEach(b => {
-    if(BAD_ST.includes(b.st)) seg.push(b);
+    if(BAD_ST.includes(b.st) && !b.anc) seg.push(b);
     else if(b.st === 'refund' && seg.length) refs.push(b);   // 짝 없는 환불은 구간을 끊지 않고 그 구간 뒤에
     else { flush(); out.push(b); }
   });
