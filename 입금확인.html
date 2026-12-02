@@ -1794,7 +1794,9 @@ async function dunCheck(){
   $('dunStat').innerHTML = done;
   const rs = (AB.list || []).map(c => DUN.res[c.id]).filter(R => R && !R.err);
   $('abReal').innerHTML = done + ` · 실제 남은 돈 합계 <b>${won(rs.reduce((s, R) => s + Math.max(0, R.net), 0))}</b>원`;
-  abDraw(); pzDraw();
+  abDraw();
+  if(!AB.all) try{ AB.all = await brCall('names'); }catch(e){}
+  pzDraw();
 }
 /* ════ 🧩 못 칠한 것 ════ */
 const pzSkip = () => { try{ return JSON.parse(localStorage.getItem('ipg_pz_skip') || '{}'); }catch(e){ return {}; } };
@@ -1804,9 +1806,9 @@ function pzCompute(){
   // 전 업체 대조에서 받은 입금(회사 통장 IN 전부)을 한 번만
   const all = new Map();
   Object.values(V).forEach(x => (x.deps || []).forEach(d => all.set(d.id, d)));
-  const everyone = AB.all || AB.list || [];
+  const everyone = AB.all;   // 거래처 전체 — 못 받았으면 «이름 다른 입금»은 안 띄운다(미수 있는 곳만으로 거르면 다 오탐)
   const A = [];
-  all.forEach(d => {
+  if(everyone) all.forEach(d => {
     const day = d.dt.slice(0, 10);
     if(day < from || skip['d' + d.id] || !(d.amt > 0)) return;
     if(everyone.some(c => abHit(d.name, c))) return;   // 이름이 어느 업체에 걸리면 «이름 다른 입금» 아님

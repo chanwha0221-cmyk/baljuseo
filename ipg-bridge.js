@@ -85,6 +85,11 @@
                  last: c.last_payment_date, unpaid: +c.unpaid_amount, st: c.receivable_status, contact: c.contact_name, dist: c.external_distributor_name };
       }).sort(function (a, b) { return b.unpaid - a.unpaid; });
     },
+    /* 🧩 거래처 전체 이름(미수 없는 곳 포함) — 입금자 이름이 «아무 업체에도 안 걸리는지» 볼 때 (12-02 테미미·이로운물산 오탐) */
+    names: async function () {
+      var j = await api('/clients?size=0&sort=month_sales&direction=DESC');
+      return (j.items || []).map(function (c) { return { id: c.id, name: c.client_name, ch: c.channel_name, biz: c.business_name, alias: c.channel_alias }; });
+    },
     vendor: async function (q) {
       var id = +q.id, now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1;
       var days = [], done = [], hist = [], top = +q.top || null, acc = 0;   // 목표 = 거래처 목록 미수금(달력 unpaid_amt 는 그 달 것)
