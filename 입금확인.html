@@ -1945,23 +1945,26 @@ function rfDel(k){
 // 💸 신청 — 그룹웨어 입금요청 기본 양식(목적 단순환불·출금 기업2·요청자 본인) + 금액·은행·예금주·계좌
 async function rfReq(k){
   const it = RF.items.find(x => x.k === k); if(!it || RF.busy) return;
-  if(!(await payOpen())){ alert('입금요청 창 연결이 안 됐습니다 — 뜬 그룹웨어 입금요청 창 확인'); return; }
+  /* 확인창은 입금요청 창을 띄우기 «전에» 묻는다 — 창이 뜬 뒤 물으면 확인창이 그 창 뒤에 숨어 «닫지 마세요»에서 멈춘 것처럼 보인다
+     (26-12-02 홍팀장 «닫지 마세요 까지만 작동하는데?»). 계좌가 비어 있을 때만 먼저 창을 열어 지난 계좌를 찾고, 이 창을 앞으로 돌린 뒤 묻는다. */
   if(!it.bank || !it.hd || !it.acct){
+    if(!(await payOpen())){ alert('입금요청 창 연결이 안 됐습니다 — 뜬 그룹웨어 입금요청 창 확인'); return; }
     try{ const j = await payCall('payacct', {name:it.co}); if(j.who) RF.who = j.who;
       if(j.acct){ it.bank = it.bank || j.acct.bank; it.hd = it.hd || j.acct.hd; it.acct = it.acct || j.acct.acct; } }catch(e){}
+    window.focus();
     if(!it.bank || !it.hd || !it.acct){ alert(`${it.co} 은행·예금주·계좌가 없습니다 — [✏️ 고치기]로 넣어 주세요`); return; }
   }
-  if(!RF.who){ try{ const j = await payCall('payacct', {name:''}); RF.who = j.who; }catch(e){} }
   const x = {d:dunToday(), co:it.co, who:RF.who || '홍찬화', rs:'단순환불', tg:'기업2 - ' + it.co, amt:won(it.amt), bank:it.bank, hd:it.hd, acct:it.acct, rm:''};
   if(!confirm(`그룹웨어 입금요청에 신청할까요?\n\n날짜 ${x.d}\n회사 ${x.co}\n요청자 ${x.who}\n목적 단순환불\n금액 ${x.amt}원\n대상 ${x.tg}\n은행 ${x.bank}\n예금주 ${x.hd}\n계좌 ${x.acct}`)) return;
+  if(!(await payOpen())){ window.focus(); alert('입금요청 창 연결이 안 됐습니다 — 뜬 그룹웨어 입금요청 창 확인'); return; }
   RF.busy = true; rfDraw();
   try{
-    const j = await payCall('paysave', {x});
+    const j = await payCall('paysave', {x}); window.focus();
     // 방금 넣은 줄 번호 확인
     let row = null; try{ const f = await payCall('payfind', {items:[{key:k, co:it.co, amt:it.amt, since:it.at}]}); row = f[0] && f[0].row; }catch(e){}
     await rfSave(a => { const t = a.find(y => y.k === k); if(t){ Object.assign(t, {st:'done', bank:it.bank, hd:it.hd, acct:rfMask(it.acct), rq:row || {d:rfYmd()}, by:'tool'}); } });
     toast(`💸 ${it.co} ${won(it.amt)}원 입금요청 신청됨` + (j.note ? ' — ' + j.note : ''));
-  }catch(e){ alert('신청 못 함: ' + e.message); }
+  }catch(e){ window.focus(); alert('신청 못 함: ' + e.message); }
   RF.busy = false; rfDraw();
 }
 // 그룹웨어에서 직접 신청한 것·지급 끝난 것 확인
