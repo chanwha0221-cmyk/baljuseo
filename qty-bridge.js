@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-11-27a';
+  var QTYB_VER = '2026-12-02a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4026,8 +4026,38 @@
         .catch(function () { localStorage.removeItem('qtyb_biz_at'); });
     } catch (e) {}
   }
+  /* 📄 행복한밥상 거래명세서 자동 (2026-12-02 홍팀장 «4시 마감하고 30분에 체크해서 명세서 무조건 만들어놔»).
+     서울 16:30~23:00 에 10분마다 보드 정산달력 그날 주문 줄(상품 x 수량 · 금액)을 읽어 Edge gmsput 으로 보낸다.
+     주문 없으면 안 보냄. 바뀐 게 없으면 서버가 «same» 으로 넘긴다(사람이 고친 건 서버가 따로 둬서 안 덮인다). 거래명세서.html 이 읽는다. */
+  var GMS_BUYERS = [{ id: 3503, name: '행복한밥상' }];
+  function gmsSync() {
+    try {
+      var tok = localStorage.getItem('rk_token'); if (!tok) return;
+      var k = new Date(Date.now() + 9 * 3600000), hm = k.getUTCHours() * 100 + k.getUTCMinutes();
+      if (hm < 1630 || hm >= 2300) return;
+      var ymd = k.toISOString().slice(0, 10).replace(/-/g, '');
+      GMS_BUYERS.forEach(function (b) {
+        fetch('/mastercco-ext/api/public/index.php?r=' + encodeURIComponent('/clients/' + b.id + '/settlement-calendar/day') + '&date=' + ymd,
+          { headers: { Authorization: 'Bearer ' + tok } })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            var items = (j && j.data && j.data.items) || [];
+            var lines = items.map(function (x) { return { n: String(x.ord_nm || '').trim(), amt: +x.amt || 0, trk: String(x.trk_no || '') }; }).filter(function (x) { return x.n; });
+            if (!lines.length) return;
+            var sig = ymd + '|' + JSON.stringify(lines);
+            if (localStorage.getItem('qtyb_gms_' + b.id) === sig) return;
+            return fetch('https://yzttmdrlujgstfjsbser.supabase.co/functions/v1/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ action: 'gmsput', key: 'mc-zq3px7mypqwbfs3cfkjg', buyer: b.name, date: ymd, lines: lines }) })
+              .then(function (r) { return r.json(); })
+              .then(function (o) { if (o && o.ok) localStorage.setItem('qtyb_gms_' + b.id, sig); });
+          })
+          .catch(function () {});
+      });
+    } catch (e) {}
+  }
   build();
   bizSync();
+  gmsSync(); setInterval(gmsSync, 10 * 60000);
   stockTimer();
   dedupTimer();
 })();

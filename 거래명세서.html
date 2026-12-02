@@ -53,6 +53,25 @@
 </style>
 </head>
 <body>
+<!-- 🍚 행복한밥상 자동 (2026-12-02 홍팀장 «발주 있었으면 4시 마감하고 30분에 체크해서 명세서 무조건 만들어놔, 금액·수량 틀릴 수 있으니 살리기도») -->
+<div class="panel" id="gmsPanel" style="border:2px solid #2b5cd6">
+  <h1>🍚 행복한밥상 거래명세서 <span class="hint">발주 있는 날 16:30 에 보드 주문(상품·수량·금액)으로 자동 생성 · 수량 웹 탭이 켜져 있어야 만들어짐</span></h1>
+  <div id="gmsList" class="hint">불러오는 중…</div>
+  <div id="gmsEd" style="display:none;margin-top:10px">
+    <div class="row"><b id="gmsTitle"></b><span id="gmsState" class="hint"></span></div>
+    <table style="font-size:13px">
+      <thead><tr><th>상품명</th><th style="width:70px">수량</th><th style="width:100px">단가 (VAT 포함)</th><th style="width:70px">택배 건수</th><th style="width:90px">택배비(1건당)</th><th style="width:100px">금액</th><th style="width:40px"></th></tr></thead>
+      <tbody id="gmsRows"></tbody>
+    </table>
+    <div class="row">
+      <button class="sub" id="gmsAdd">＋ 줄 추가</button>
+      <button id="gmsSave">💾 고친 것 저장</button>
+      <button class="sub" id="gmsBack" style="background:#b45309">↩ 자동본으로 살리기</button>
+      <span id="gmsSum" style="font-size:14px;font-weight:bold"></span>
+    </div>
+  </div>
+  <div id="gmsMsg" class="warn"></div>
+</div>
 <div class="panel">
   <h1>📄 거래명세서 만들기</h1>
   <div class="hint">발주 줄(운송장 시트에서 복사)을 그대로 붙여넣기 → 날짜별로 명세서가 한 장씩 나옴. 줄 금액 = 상품 단가×수량 + 박스당 택배비로 보고 단가를 역산함.</div>
@@ -388,6 +407,115 @@ $('buyer').oninput = bizLookup;
 if(ls('gms_ship')) $('ship').value = ls('gms_ship');
 if(ls('gms_buyer')) $('buyer').value = ls('gms_buyer');
 loadBn(); bizLookup();
+
+/* 🍚 행복한밥상 자동 명세서 — 서버(Edge gmslist)에 날짜별 자동본(보드 주문 줄)과 고친 것(edit)이 따로 있다.
+   [거래명세서 생성] = 고친 게 있으면 그걸로, 없으면 자동본으로 명세서를 그리고 그 자리로 내려간다.
+   표에서 고치면 명세서가 바로 바뀌고 [💾 고친 것 저장]으로 남는다. [↩ 자동본으로 살리기] = 고친 것 지우고 보드 값으로.
+   읽기·저장은 카탈로그 마스터 로그인(같은 사이트 catalog_auth_v1)을 빌린다. */
+const GMS_BUYER = '행복한밥상', GMS_SHIP = 4000;
+let GMS = {days:{}}, GMS_CUR = null;
+const gmsTok = () => { try{ return (JSON.parse(localStorage.getItem('catalog_auth_v1') || '{}').token) || ''; }catch(e){ return ''; } };
+const gmsDash = d => d.slice(0,4) + '-' + d.slice(4,6) + '-' + d.slice(6,8);
+const gmsKor = d => (+d.slice(4,6)) + '월 ' + (+d.slice(6,8)) + '일';
+async function gmsCall(o){
+  const r = await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(Object.assign({token: gmsTok(), buyer: GMS_BUYER}, o))});
+  return r.json();
+}
+/* 보드 줄(상품 x 수량 · 금액, 금액엔 택배비 1건 포함) → 상품별 줄. 단가 = (금액 − 택배비) ÷ 수량, 안 떨어지면 무료배송(금액 ÷ 수량)인지 본다 */
+function gmsAutoRows(lines, warns){
+  const g = {};
+  lines.forEach(l => {
+    const it = parseItem(l.n);
+    let fee = GMS_SHIP, unit = (l.amt - fee) / it.qty;
+    if(!Number.isInteger(unit) && Number.isInteger(l.amt / it.qty)){ fee = 0; unit = l.amt / it.qty; }
+    if(!Number.isInteger(unit)){ warns.push(`「${l.n}」 ${won(l.amt)}원: 단가가 딱 안 떨어짐(${unit.toFixed(1)}) — 표에서 확인`); unit = Math.round(unit); }
+    const k = it.name + '|' + unit + '|' + fee;
+    const r = g[k] ||= {name: it.name, qty: 0, unit, boxes: 0, fee};
+    r.qty += it.qty; r.boxes++;
+  });
+  return Object.values(g);
+}
+async function gmsLoad(){
+  const box = $('gmsList');
+  if(!gmsTok()){ box.innerHTML = '<span style="color:#b45309">이 브라우저에서 카탈로그 마스터로 한 번 로그인해야 보입니다.</span>'; return; }
+  let j = null;
+  try{ j = await gmsCall({action:'gmslist'}); }catch(e){}
+  if(!j || !j.ok){ box.innerHTML = `<span style="color:#c0262d">못 불러옴: ${esc((j && j.error) || '연결 실패')}</span>`; return; }
+  GMS.days = j.days || {};
+  gmsDraw();
+}
+function gmsDraw(){
+  const ds = Object.keys(GMS.days).filter(d => GMS.days[d].auto).sort().reverse();
+  if(!ds.length){ $('gmsList').innerHTML = '아직 자동으로 만든 명세서가 없습니다 (발주 있는 날 16:30 이후 생김).'; return; }
+  $('gmsList').innerHTML = ds.map(d => {
+    const day = GMS.days[d], rows = day.edit ? day.edit.rows : gmsAutoRows(day.auto.lines, []);
+    const tot = rows.reduce((s, r) => s + r.unit * r.qty + (r.fee || 0) * r.boxes, 0);
+    const ed = day.edit ? ` · <span style="color:#b45309">✏️ 고친 것 (${esc(day.edit.by || '')} ${new Date(day.edit.at).toLocaleString('ko-KR', {timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})})</span>` : '';
+    return `<div class="row" style="margin:4px 0"><button data-d="${d}" style="padding:5px 12px">📄 ${gmsKor(d)} 거래명세서 생성</button>`
+      + `<span style="font-size:13px">${day.auto.lines.length}건 · 합계 <b>${won(tot)}</b>원${ed}${GMS_CUR === d ? ' · <b style="color:#2b5cd6">◀ 지금 보는 것</b>' : ''}</span></div>`;
+  }).join('');
+  $('gmsList').querySelectorAll('button[data-d]').forEach(b => b.onclick = () => gmsOpen(b.dataset.d));
+}
+function gmsRow(r){
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><input type="text" class="gn" style="width:100%" value="${esc(r.name || '')}"></td>`
+    + `<td><input type="text" class="gq" style="width:100%;text-align:right" inputmode="numeric" value="${r.qty ? won(r.qty) : ''}"></td>`
+    + `<td><input type="text" class="gu" style="width:100%;text-align:right" inputmode="numeric" value="${r.unit ? won(r.unit) : ''}"></td>`
+    + `<td><input type="text" class="gb" style="width:100%;text-align:right" inputmode="numeric" value="${r.boxes || ''}"></td>`
+    + `<td><input type="text" class="gf" style="width:100%;text-align:right" inputmode="numeric" value="${r.fee != null ? won(r.fee) : won(GMS_SHIP)}"></td>`
+    + `<td class="ga" style="text-align:right">-</td><td><button class="sub gx" style="padding:4px 8px">✕</button></td>`;
+  tr.querySelector('.gx').onclick = () => { tr.remove(); gmsLive(); };
+  tr.querySelectorAll('input').forEach(i => i.oninput = gmsLive);
+  $('gmsRows').appendChild(tr);
+}
+function gmsRead(){
+  return [...$('gmsRows').children].map(tr => ({
+    name: tr.querySelector('.gn').value.trim(), qty: num(tr.querySelector('.gq').value), unit: num(tr.querySelector('.gu').value),
+    boxes: num(tr.querySelector('.gb').value), fee: num(tr.querySelector('.gf').value), tr
+  }));
+}
+function gmsLive(){
+  const rows = gmsRead().filter(r => r.name);
+  let tot = 0;
+  gmsRead().forEach(r => { const a = r.unit * r.qty + r.fee * r.boxes; tot += r.name ? a : 0; r.tr.querySelector('.ga').textContent = r.name ? won(a) : '-'; });
+  $('gmsSum').textContent = `합계 ${won(tot)}원`;
+  const d = {items:{}, boxes:0};
+  rows.forEach((r, i) => { d.items[i + '|' + r.name] = {name: r.name, unit: r.unit, qty: r.qty, boxes: r.boxes, fee: r.fee}; d.boxes += r.boxes; });
+  LAST = {sheets: [[gmsDash(GMS_CUR), d]], ship: GMS_SHIP};
+  render();
+}
+function gmsOpen(date){
+  const day = GMS.days[date]; if(!day) return;
+  GMS_CUR = date;
+  const warns = [], rows = day.edit ? day.edit.rows : gmsAutoRows(day.auto.lines, warns);
+  if($('buyer').value.trim() !== GMS_BUYER){ $('buyer').value = GMS_BUYER; loadBn(); bizLookup(); }
+  $('gmsTitle').textContent = `${gmsKor(date)} 행복한밥상`;
+  $('gmsState').textContent = day.edit ? ' — ✏️ 고친 것으로 보는 중 (보드 자동본은 [↩ 살리기]로)' : ' — 🤖 보드 자동본';
+  $('gmsBack').disabled = !day.edit; $('gmsBack').style.opacity = day.edit ? 1 : .4;
+  $('gmsRows').innerHTML = ''; rows.forEach(gmsRow);
+  $('gmsEd').style.display = '';
+  $('gmsMsg').textContent = warns.join('\n');
+  gmsLive(); gmsDraw();
+  $('out').scrollIntoView({behavior: 'smooth'});
+}
+$('gmsAdd').onclick = () => { gmsRow({fee: GMS_SHIP}); };
+$('gmsSave').onclick = async () => {
+  if(!GMS_CUR) return;
+  const rows = gmsRead().filter(r => r.name).map(r => ({name: r.name, qty: r.qty, unit: r.unit, boxes: r.boxes, fee: r.fee}));
+  if(!rows.length){ $('gmsMsg').textContent = '줄이 비어 저장 안 함'; return; }
+  const j = await gmsCall({action:'gmsedit', date: GMS_CUR, edit: {rows}}).catch(() => null);
+  if(!j || !j.ok){ $('gmsMsg').textContent = '저장 실패: ' + ((j && j.error) || '연결 실패'); return; }
+  GMS.days[GMS_CUR] = j.day; $('gmsMsg').textContent = ''; gmsOpen(GMS_CUR);
+  $('gmsState').textContent = ' — 💾 저장됨 (고친 것으로 보는 중)';
+};
+$('gmsBack').onclick = async () => {
+  if(!GMS_CUR || !GMS.days[GMS_CUR].edit) return;
+  if(!confirm(`${gmsKor(GMS_CUR)} 고친 내용을 지우고 보드 자동본으로 되돌릴까요?`)) return;
+  const j = await gmsCall({action:'gmsedit', date: GMS_CUR, edit: null}).catch(() => null);
+  if(!j || !j.ok){ $('gmsMsg').textContent = '되돌리기 실패: ' + ((j && j.error) || '연결 실패'); return; }
+  GMS.days[GMS_CUR] = j.day; gmsOpen(GMS_CUR);
+};
+gmsLoad();
 </script>
 </body>
 </html>
