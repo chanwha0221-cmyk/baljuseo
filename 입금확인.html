@@ -1035,6 +1035,7 @@ async function payOpen(){
   }
   return false;
 }
+function payClose(){ try{ if(PW && !PW.closed) PW.close(); }catch(e){} PW = null; PW_OK = false; window.focus(); }
 async function payCall(cmd, extra = {}){
   try{ return await brSendTo(PW, cmd, extra, 45000); }
   catch(e){ if(!/응답 없음/.test(e.message)) throw e; PW_OK = false; if(!(await payOpen())) throw e; return await brSendTo(PW, cmd, extra, 90000); }
@@ -1916,8 +1917,8 @@ async function rfAcct(force){
   rfStat('지난 입금요청에서 계좌 찾는 중…');
   try{
     const j = await payCall('payacct', {name:co}); if(j.who) RF.who = j.who;
-    if(!j.acct){ rfStat(`«${esc(co)}» 지난 입금요청이 없음 — 은행·예금주·계좌 직접 넣기`); return; }
-    $('rfBank').value = j.acct.bank; $('rfHd').value = j.acct.hd; $('rfAcct').value = j.acct.acct;
+    if(!j.acct){ payClose(); rfStat(`«${esc(co)}» 지난 입금요청이 없음 — 은행·예금주·계좌 직접 넣기`); return; }
+    $('rfBank').value = j.acct.bank; $('rfHd').value = j.acct.hd; $('rfAcct').value = j.acct.acct; payClose();
     rfStat(`🏦 ${rfMd(j.acct.d)} 입금요청 계좌로 채움 (${esc(j.acct.bank)} · ${esc(j.acct.hd)}) — 다르면 고치기`);
   }catch(e){ rfStat(esc(e.message), 1); }
 }
@@ -1963,6 +1964,7 @@ async function rfReq(k){
     // 방금 넣은 줄 번호 확인
     let row = null; try{ const f = await payCall('payfind', {items:[{key:k, co:it.co, amt:it.amt, since:it.at}]}); row = f[0] && f[0].row; }catch(e){}
     await rfSave(a => { const t = a.find(y => y.k === k); if(t){ Object.assign(t, {st:'done', bank:it.bank, hd:it.hd, acct:rfMask(it.acct), rq:row || {d:rfYmd()}, by:'tool'}); } });
+    payClose();  // 다 했으면 창 닫기 (26-12-02 홍팀장 «다 했으면 창을 닫아 그럼 나도 뭘 했구나 하고»)
     toast(`💸 ${it.co} ${won(it.amt)}원 입금요청 신청됨` + (j.note ? ' — ' + j.note : ''));
   }catch(e){ window.focus(); alert('신청 못 함: ' + e.message); }
   RF.busy = false; rfDraw();
