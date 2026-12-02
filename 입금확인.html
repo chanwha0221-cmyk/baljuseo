@@ -1149,7 +1149,7 @@ function abDraw(){
     .slice().sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * d || b.unpaid - a.unpaid; });
   const legal = all.filter(isLegal), rows = all.filter(c => !isLegal(c));
   const th = (k, t) => `<th style="cursor:pointer;white-space:nowrap" onclick="abSort('${k}')">${t}${AB.sort.k === k ? (AB.sort.d > 0 ? ' ▲' : ' ▼') : ' <span class="hint">↕</span>'}</th>`;
-  const tr = c => `<tr${AB.cur && AB.cur.c.id === c.id ? ' style="background:#eef4ff"' : ''}><td>${esc(c.ch || c.name)}${c.ch && c.name !== c.ch ? ' <span class="hint">'+esc(c.name)+'</span>' : ''}</td>
+  const tr = c => `<tr${AB.cur && AB.cur.c.id === c.id ? ' style="background:#eef4ff"' : ''}><td>${esc(c.ch || c.name)}${c.ch && c.name !== c.ch ? ' <span class="hint">'+esc(c.name)+'</span>' : ''}${vrule(c).tag ? `<br><span style="font-size:11px;color:#8a5a00">${esc(vrule(c).tag)}</span>` : ''}${vrule(c).invoice ? invNote(c) : ''}</td>
       <td class="c">${esc(c.cyc||'')}</td><td class="c">${esc(c.last||'-')}</td><td class="c" style="white-space:nowrap">${abSpanTxt(c)}</td><td class="n"><b>${won(c.unpaid)}</b></td><td class="n">${abRealTxt(c)}</td>
       <td class="c" style="color:${c.st==='위험'?'#c0262d':c.st==='주의'?'#b36b00':'#2d7a3a'}">${esc(c.st||'')}</td>
       <td class="c" style="white-space:nowrap"><button class="mini" onclick="abPick(${c.id})">입금 확인</button></td></tr>`;
@@ -1157,11 +1157,15 @@ function abDraw(){
   const legalRow = legal.length ? `<tr style="background:#f3f0ea;cursor:pointer" onclick="AB.legalOpen=!AB.legalOpen;abDraw()"><td colspan="8">${open ? '▼' : '▶'} ⚖️ <b>법정 소송 중 ${legal.length}곳</b> · 합계 ${won(legal.reduce((s, c) => s + c.unpaid, 0))}원 <span class="hint">${esc(legal.map(c => c.ch || c.name).join(' · '))} — 독촉·못 칠한 것에서 뺌</span></td></tr>`
     + (open ? legal.map(tr).join('') : '') : '';
   const box = $('abList'), top = box.scrollTop;  box.innerHTML = !AB.list.length ? '' : `<table class="res"><thead><tr>${th('name','업체')}${th('cyc','정산주기')}${th('last','최근 입금일')}${th('span','미정산 기간')}${th('unpaid','미수금')}${th('real','실제 남은 돈')}${th('st','상태')}<th></th></tr></thead><tbody>` + legalRow +
-    rows.map(c => `<tr${AB.cur && AB.cur.c.id === c.id ? ' style="background:#eef4ff"' : ''}><td>${esc(c.ch || c.name)}${c.ch && c.name !== c.ch ? ' <span class="hint">'+esc(c.name)+'</span>' : ''}</td>
-      <td class="c">${esc(c.cyc||'')}</td><td class="c">${esc(c.last||'-')}</td><td class="c" style="white-space:nowrap">${abSpanTxt(c)}</td><td class="n"><b>${won(c.unpaid)}</b></td><td class="n">${abRealTxt(c)}</td>
-      <td class="c" style="color:${c.st==='위험'?'#c0262d':c.st==='주의'?'#b36b00':'#2d7a3a'}">${esc(c.st||'')}</td>
-      <td class="c" style="white-space:nowrap"><button class="mini" onclick="abPick(${c.id})">입금 확인</button></td></tr>`).join('') + '</tbody></table>';
+    rows.map(tr).join('') + '</tbody></table>';
   box.scrollTop = top;
+}
+// 행복한밥상 줄 밑: 보낸 명세서 중 3일 넘은 미입금 / 보드 미입금인데 명세서 안 보낸 날
+function invNote(c){
+  if(!INV.ok) return `<br><span class="hint">${esc(INV.err || '명세서 불러오는 중')}</span>`;
+  const o = invOver(c), u = invUnsent(c), md = d => (+d.slice(4,6)) + '/' + (+d.slice(6,8));
+  return (o.length ? `<br><span style="font-size:11px;color:#c0262d">🔴 계산서 보낸 지 3일+ 미입금: ${o.map(x => `${md(x.d)} ${won(x.amt)} (${x.n}일)`).join(', ')}</span>` : '')
+    + (u.length ? `<br><span style="font-size:11px;color:#b36b00">📄 명세서 안 보낸 날: ${u.map(md).join(', ')} — 거래명세서에서 [✅ 보냄]</span>` : '');
 }
 // 입금자 이름 맞추기 — 업체명·채널명·사업자명·별칭 + 이 업체에 직접 넣은 입금자명(브라우저 저장)
 const abNorm = s => String(s||'').replace(/\(주\)|주식회사|㈜|\s/g, '').toLowerCase();
@@ -1721,22 +1725,64 @@ const DUN = {res:{}, busy:false};
 function dunBoard(){       // 보드 숫자 기준 1차 후보
   const off = dunOff();
   return (AB.list || []).filter(c => !off[c.id] && !isLegal(c)).filter(c => {
+    const r = vrule(c);
+    if(r.invoice) return INV.ok ? invOver(c).length > 0 : false;
     const s = AB.span[c.id], bd = s && s.first ? bizDays(s.first) : null;
-    return (bd !== null && bd >= DUN_DAYS) || c.unpaid >= DUN_AMT;
+    return (!r.noDays && bd !== null && bd >= (r.days || DUN_DAYS)) || c.unpaid >= (r.amt || DUN_AMT);
   });
+}
+/* 🏷 업체별 독촉 규칙 (2026-12-02 홍팀장) — 업체명(거래처명·채널명) 완전일치
+   대상수산 = VVIP, 미수 500만원까지는 독촉 안 함(날수 기준 없음) / 지투지샵 = 주정산, 영업일 7일 넘어야(한 주 + 하루)
+   행복한밥상 = 계산서(거래명세서) 보내야 입금 → 거래명세서.html [✅ 보냄] 시각부터 3일 넘게 그 날짜가 보드 미입금이면 독촉
+   늘푸른하우스 = 곧 내용증명 우편(표시만) */
+const VRULE = {
+  '대상수산':   {amt: 5000000, noDays: true, tag: '💎 VVIP · 미수 500만원까지 괜찮음'},
+  '지투지샵':   {days: 7, tag: '📅 주정산 · 영업일 7일부터 독촉'},
+  '행복한밥상': {invoice: true, tag: '🧾 계산서 보내야 입금 · 보낸 뒤 3일'},
+  '늘푸른하우스': {tag: '📮 곧 내용증명 우편'},
+};
+const vrule = c => { for(const k in VRULE) if([c.name, c.ch].some(x => abNorm(x) === abNorm(k))) return VRULE[k]; return {}; };
+/* 🧾 행복한밥상 보낸 거래명세서 (Edge gmslist — 카탈로그 마스터 로그인 빌림) */
+const INV = {ok: false, days: {}, err: ''};
+async function invLoad(){
+  let tok = ''; try{ tok = (JSON.parse(localStorage.getItem('catalog_auth_v1') || '{}').token) || ''; }catch(e){}
+  if(!tok){ INV.err = '카탈로그 마스터 로그인 필요'; return; }
+  try{
+    const j = await (await fetch('https://yzttmdrlujgstfjsbser.supabase.co/functions/v1/api', {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({action:'gmslist', token: tok, buyer:'행복한밥상'})})).json();
+    if(j.ok){ INV.ok = true; INV.days = j.days || {}; INV.err = ''; } else INV.err = j.error || '못 읽음';
+  }catch(e){ INV.err = '연결 실패'; }
+}
+const invAmt = day => (day.edit ? day.edit.rows : null) ? day.edit.rows.reduce((s, r) => s + r.unit * r.qty + (r.fee || 0) * r.boxes, 0) : day.auto.lines.reduce((s, l) => s + l.amt, 0);
+// 보낸 지 3일 넘었는데 보드에서 그 날짜가 아직 미입금인 명세서
+function invOver(c){
+  const un = new Set(((DUN.v || {})[c.id] || {days: []}).days.map(d => d.date.replace(/-/g, '')));
+  const s = AB.span[c.id];
+  if(!un.size && s && s.days) s.days.forEach(d => un.add(String(d.date || d)));
+  return Object.keys(INV.days).filter(d => { const x = INV.days[d]; return x.sent && !x.del && x.auto && un.has(d) && Date.now() - x.sent.at >= 3 * 864e5; })
+    .map(d => ({d, amt: invAmt(INV.days[d]), n: Math.floor((Date.now() - INV.days[d].sent.at) / 864e5)}));
+}
+// 보드 미입금인데 아직 명세서를 안 보낸 날짜
+function invUnsent(c){
+  const un = ((DUN.v || {})[c.id] || {days: []}).days.map(d => d.date.replace(/-/g, ''));
+  return un.filter(d => !(INV.days[d] && INV.days[d].sent));
 }
 function dunRows(){
   return dunBoard().map(c => {
-    const s = AB.span[c.id], R = DUN.res[c.id], why = [];
+    const s = AB.span[c.id], R = DUN.res[c.id], why = [], ru = vrule(c), DD = ru.days || DUN_DAYS, DA = ru.amt || DUN_AMT;
+    const amtTxt = `미수금 ${won(DA / 10000)}만원 이상`;
+    if(ru.invoice){
+      invOver(c).forEach(x => why.push(`계산서 보낸 지 ${x.n}일 미입금 (${+x.d.slice(4,6)}/${+x.d.slice(6,8)} ${won(x.amt)}원)`));
+      return {c, s, R, bd: null, why, amt: R && !R.err ? R.net : c.unpaid};
+    }
     if(R && !R.err){
       const bd = R.from ? bizDays(R.from.replace(/-/g, '')) : null;
-      if(R.net > 0 && bd !== null && bd >= DUN_DAYS) why.push(`영업일 ${bd}일째 미입금`);
-      if(R.net >= DUN_AMT) why.push('미수금 100만원 이상');
+      if(!ru.noDays && R.net > 0 && bd !== null && bd >= DD) why.push(`영업일 ${bd}일째 미입금`);
+      if(R.net >= DA) why.push(amtTxt);
       return {c, s, R, bd, why, amt:R.net};
     }
     const bd = s && s.first ? bizDays(s.first) : null;
-    if(bd !== null && bd >= DUN_DAYS) why.push(`영업일 ${bd}일째 미입금`);
-    if(c.unpaid >= DUN_AMT) why.push('미수금 100만원 이상');
+    if(!ru.noDays && bd !== null && bd >= DD) why.push(`영업일 ${bd}일째 미입금`);
+    if(c.unpaid >= DA) why.push(amtTxt);
     return {c, s, R, bd, why, amt:c.unpaid};
   }).filter(r => r.why.length).sort((a, b) => b.amt - a.amt);
 }
@@ -1795,9 +1841,10 @@ async function dunCheck(){
   $('dunStat').innerHTML = done;
   const rs = (AB.list || []).map(c => DUN.res[c.id]).filter(R => R && !R.err);
   $('abReal').innerHTML = done + ` · 실제 남은 돈 합계 <b>${won(rs.reduce((s, R) => s + Math.max(0, R.net), 0))}</b>원`;
+  await invLoad();
   abDraw();
   if(!AB.all) try{ AB.all = await brCall('names'); }catch(e){}
-  pzDraw();
+  pzDraw(); dunDraw();
 }
 /* ════ 🧩 못 칠한 것 ════ */
 const pzSkip = () => { try{ return JSON.parse(localStorage.getItem('ipg_pz_skip') || '{}'); }catch(e){ return {}; } };
@@ -2012,7 +2059,7 @@ function dunDraw(){
   $('dunList').innerHTML = (pending ? '<div class="hint">미정산 기간 채우는 중 — 영업일 기준 업체가 더 붙을 수 있음</div>' : '') +
     (todo.length ? `<div style="margin:6px 0;font-size:14px">오늘 보낼 곳 <b style="color:#c0262d">${todo.length}</b>곳 · 합계 <b>${won(todo.reduce((s, r) => s + r.c.unpaid, 0))}</b>원</div>` : '<div style="margin:10px 0;font-size:15px;color:#2d7a3a"><b>✅ 오늘 보낼 곳 다 보냈습니다</b></div>') +
     todo.map(r => { const c = r.c, s = r.s, R = r.R; return `<div class="dun"><div class="top">
-      <span class="nm">${esc(dunName(c))}</span> <button class="mini" onclick="copyText(${esc(JSON.stringify(dunName(c)))},'업체명')">📋</button>
+      <span class="nm">${esc(dunName(c))}</span> <button class="mini" onclick="copyText(${esc(JSON.stringify(dunName(c)))},'업체명')">📋</button>${vrule(c).tag ? ` <span class="tag" style="background:#fff7e0;color:#8a5a00;border-color:#f0d58a">${esc(vrule(c).tag)}</span>` : ''}
       <span class="amt">${won(r.amt)}원</span>
       ${r.why.map(w => `<span class="tag">${esc(w)}</span>`).join('')}
       <span class="hint">${R && !R.err ? (R.from ? kDate(R.from) + '분부터' : '') : s && s.first ? abMD(s.first) + ' 정산분부터' : ''}${c.cyc ? ' · ' + esc(c.cyc) : ''}</span>
