@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.293</title>
+<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.294</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -4029,7 +4029,7 @@ function lowmPoll(){
     const v=lowmVisible(j.rows.filter(r=>!r.high)), loss=lowmLoss(v,j.urgentMax);
     /* 🏷 특별단가 역마진(업체별 포함, 감시 창 → Edge spcLoss) — 고칠 때까지 화면 열 때마다 띠 (11-18 「장기 특별단가도 역마진 시에는 바로 떠야」) */
     const sl=(j.spcLoss||[]).map(r=>'🏷'+r.n+'['+r.who+']');
-    lowmBadge(v.length,loss.length+sl.length);
+    lowmBadge(v.length,loss.length+sl.length,loss.filter(r=>lowmIsLoss(r)).length+sl.length);
     /* 🚨 리모컨≠판매가(정산이 리모컨 값으로 잡힘)도 같이 알린다 — 리모컨 < 원가면 역마진 (11-13 홍팀장 「저마진 역마진은 말해 줘야 된다」) */
     /* 단, 리모컨 값으로도 마진이 남으면(리모컨 마진율 ≥ 긴급 기준) 띠는 안 띄운다 — 탭에만 남김
        (11-13 특S급 초박달홍게: 리모컨 38,000 · 원가 35,000 = 마진 남는데 고쳐도 계속 떠서 「왜 계속 뜨냐」) */
@@ -4043,7 +4043,7 @@ function lowmPoll(){
     let seen={};try{seen=JSON.parse(localStorage.getItem('lowm_bar_seen_v1')||'{}')||{};}catch(e){}
     /* 🔴 단, 역마진(판매가·리모컨 < 원가, 판매가 < 공급가)은 고칠 때까지 화면 열 때마다 띄운다 (2026-11-16 타코 문어 500g:
        판매가 4,000 < 원가 6,000 — 마찬 사이트는 계속 경고하는데 카탈로그 띠는 한 번 보고 나니 다시 안 떠서 「카탈로그엔 왜 안 뜨냐」) */
-    const hard=new Set(loss.filter(r=>lowmIsLoss(r)).map(r=>r.n).concat(rk.filter(n=>/리모컨 역마진/.test(n)),sl));
+    const hard=new Set(loss.filter(r=>lowmIsLoss(r)).map(r=>r.n).concat(rk.filter(n=>/리모컨 역마진/.test(n)),sl)); window.LOWM_HARD=hard;
     let fixed={};try{fixed=JSON.parse(localStorage.getItem('lowm_fixed_v1')||'{}')||{};}catch(e){}
     const justFixed=n=>Date.now()-(+fixed[String(n).replace(/^[🚨🏷]/u,'').replace(/\(리모컨 [^)]*\)$/,'').replace(/\[[^\]]*\]$/,'').trim()]||0)<10*60*1000;   // 🔕 방금 단가 저장한 상품(10분)
     const fresh=names.filter(n=>!justFixed(n)&&((!LOWM_KNOWN&&hard.has(n))||(!seen[n]&&(!LOWM_KNOWN||!LOWM_KNOWN.has(n)))));
@@ -4061,14 +4061,17 @@ function lowmAlertBar(names,to){
   let b=$('lowmAlert');
   if(!b){b=document.createElement('div');b.id='lowmAlert';b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:9999;background:#b91c1c;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-weight:700;font-size:14px;display:flex;gap:10px;align-items:center;max-width:92vw';document.body.appendChild(b);}
   const list=names.slice(0,3).join(', ')+(names.length>3?' 외 '+(names.length-3)+'개':'');
-  b.innerHTML='🔴 저마진·역마진 확인 '+names.length+'개 — '+esc(list)+' <button class="ubtn" style="background:#fff;color:#b91c1c;font-weight:800">지금 보기</button><button class="ubtn" style="background:transparent;color:#fff;border-color:#fff">✕</button>';
+  const hd=names.filter(n=>window.LOWM_HARD&&window.LOWM_HARD.has(n)).length; b.style.background=hd?'#b91c1c':'#d97706';
+  b.innerHTML=(hd?'🔴 역마진 '+hd+'개'+(names.length>hd?' · 저마진 '+(names.length-hd)+'개':''):'🟠 저마진 확인 '+names.length+'개 (역마진 0)')+' — '+esc(list)+' <button class="ubtn" style="background:#fff;color:#b91c1c;font-weight:800">지금 보기</button><button class="ubtn" style="background:transparent;color:#fff;border-color:#fff">✕</button>';
   const [go,x]=b.querySelectorAll('button');
   go.onclick=()=>{b.remove();lowmGo(to||'lowmloss');};
   x.onclick=()=>b.remove();
 }
-function lowmBadge(n,loss){
+function lowmBadge(n,loss,hard){
   const b=$('lowmBadge');if(b){b.textContent=n;b.style.display=n?'':'none';}
-  const c=$('lossBadge');if(c){c.textContent=loss||'';c.style.display=loss?'':'none';c.title=loss?'역마진(판매가 < 공급가) '+loss+'개 — 지금 바로 확인':'';}
+  /* 🔴 빨강 = 역마진(판매가 < 원가·공급가, 특별단가 역마진)이 하나라도 있을 때만 / 🟠 주황 = 저마진(6% 미만)만 (12-02 홍팀장 «역마진 아니라며 빨간 14는 뭐냐») */
+  const c=$('lossBadge');if(c){const hd=hard==null?loss:hard;c.textContent=loss||'';c.style.display=loss?'':'none';c.style.background=hd?'#dc2626':'#f59e0b';
+    c.title=loss?(hd?'역마진 '+hd+'개'+(loss>hd?' + 저마진 '+(loss-hd)+'개':'')+' — 지금 바로 확인':'역마진 0개 · 저마진(마진율 6% 미만) '+loss+'개 — 확인'):'';}
 }
 /* 💸 저마진 ↔ 🔴 지금 바로 확인할 상품 — 같은 화면, 주소만 #lowm / #lowmloss */
 function lowmGo(to){const cur=location.hash.replace(/^#/,'');if(cur===to)renderRoute();else if(cur){history.replaceState(null,'','#'+to);renderRoute();}else location.hash=to;}
