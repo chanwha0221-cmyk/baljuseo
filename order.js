@@ -1987,7 +1987,8 @@ async function submit(){
     if(master){
       const p = j.push || {};
       // 🔴 발주는 저장됐는데 시트로만 못 간 경우가 있다 — 그걸 성공으로 뭉뚱그리면 발주가 조용히 안 나간다.
-      if(p.ok) toast('발주 ' + j.orderNo + ' — 당일 시트 ' + p.col + p.row + '행부터 ' + p.count + '줄 보냈습니다');
+      if(p.ok) toast('발주 ' + j.orderNo + ' — 당일 시트 ' + p.col + p.row + '행부터 ' + p.count + '줄 보냈습니다'
+        + (p.autoflow ? ' · 🤖 1분 안에 재고 대조부터 F4까지 자동' : ''));
       else {
         alert('발주 ' + j.orderNo + ' 는 접수됐지만 당일 시트로 보내지 못했습니다.\n\n' + (p.error || '알 수 없는 오류')
               + '\n\n발주 내역에서 [📤 당일 시트로 보내기]로 다시 보내주세요.');
