@@ -196,6 +196,15 @@
 
 <div class="panel" id="resPanel" style="display:none">
   <h3 style="margin-top:0">대조 결과 — <span id="rVendor"></span> <button class="mini" onclick="copyText(CUR.vendor,'업체명')">📋</button></h3>
+  <!-- 🗓 대조 기간 직접 고르기 (2026-12-03 홍팀장 «입금 내역이랑 정산 내역 더 필요하면 날짜 내가 선택하게») -->
+  <div class="row" style="background:#fff8e6;border:1px solid #f0d58a;border-radius:7px;padding:7px 10px;margin:6px 0">
+    <label>🗓 대조에 쓸 정산·입금 — 시작일</label>
+    <input type="date" id="abFrom" style="padding:4px">
+    <span>~ 오늘</span>
+    <button class="mini" onclick="abRefetch()" style="font-weight:bold">이 날짜부터 다시 대조</button>
+    <button class="mini" onclick="$('abFrom').value='';abRefetch()">자동(기본)으로</button>
+    <span id="abFromStat" class="hint">비우면 자동(첫 미정산 45일 전부터). 더 옛날 정산·입금이 필요하면 날짜를 앞으로</span>
+  </div>
   <div class="row" style="background:#f6f8ff;border:1px solid #c9d6f5;border-radius:7px;padding:7px 10px;margin:6px 0">
     <label>📒 입금·정산 원본 보기 — 최근</label>
     <input type="number" id="rawDays" min="1" max="700" value="60" style="width:64px;padding:4px" onkeydown="if(event.key==='Enter')abRaw()"><span>일</span>
@@ -1201,14 +1210,24 @@ function abHit(name, c){
   return keys.some(k => dn.includes(k) || (outer.length >= 3 && k.includes(outer)) || (inner.length >= 3 && k.includes(inner)));
 }
 const dashD = s => s.slice(0,4) + '-' + s.slice(4,6) + '-' + s.slice(6,8);
+// 🗓 고른 시작일로 지금 업체 다시 불러오기 — 업체마다 기억(이 화면 켜 있는 동안)
+function abRefetch(){
+  if(!AB.cur) return;
+  const v = ($('abFrom').value || '');
+  if(v && !confirm(`${AB.cur.c.ch || AB.cur.c.name} — ${v}부터 정산·입금을 다시 가져와 대조합니다. 기간이 길면 1~2분 걸릴 수 있어요.`)) return;
+  (AB.fromSel ||= {})[AB.cur.c.id] = v;
+  abPick(AB.cur.c.id);
+}
 async function abPick(id){
   if(AB.busy) return;
   const c = AB.list.find(x => x.id === id) || (AB.cur && AB.cur.c.id === id ? AB.cur.c : null); if(!c) return;
   if(!(await brOpen())) return;
   AB.busy = true; abStat(`${esc(c.ch || c.name)} 정산달력·입금 내역 불러오는 중…`);
   try{
-    const v = await brCall('vendor', {id, top:c.unpaid});
+    const fromSel = ((AB.fromSel || {})[id] || '').replace(/-/g, '');
+    const v = fromSel ? await brSend('vendor', {id, top:c.unpaid, from:fromSel}, 180000) : await brCall('vendor', {id, top:c.unpaid});   // 긴 기간은 3분까지 기다림
     AB.cur = {c, v, user:true};
+    if($('abFrom')){ $('abFrom').value = fromSel ? dashD(fromSel) : ''; $('abFromStat').textContent = fromSel ? `${dashD(fromSel)}부터 직접 고른 기간으로 대조 중 (가져온 입금 ${dashD(v.depFrom)}부터)` : `자동 — 입금 ${dashD(v.depFrom)}부터 가져옴. 더 옛날 것이 필요하면 날짜를 앞으로`; }
     abFill();
     abStat(`<b style="color:#2d7a3a">✅ 불러오기 완료</b> · ${esc(c.ch || c.name)} — 미정산 ${v.days.length}일 ${won(v.sum)}원 · 입금 ${CUR ? CUR.nDep : 0}건 (${dashD(v.depFrom)}부터)` + (v.sum !== v.top ? ` <span style="color:#c0262d">⚠ 달력 합 ${won(v.sum)} ≠ 미수금 ${won(v.top)}</span>` : ''));
     abDraw();

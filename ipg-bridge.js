@@ -96,7 +96,9 @@
       /* 지난 정산(이미 칠한 날)도 첫 미정산 45일 전까지 가져온다 (홍팀장 26-11-17 «대조 시작은 입금액·정산액이 딱 맞는 날짜 기준»).
          도구가 그 안에서 «입금 = 정산 구간» 딱 맞은 마지막 지점을 찾아 거기 다음부터 대조한다. */
       var HIST = 45;
-      for (var k = 0; k < 14; k++) {
+      /* 🗓 사람이 고른 시작일(q.from YYYYMMDD) — 그 날까지 정산·입금을 더 가져온다 (2026-12-03 홍팀장 «더 필요하면 날짜 내가 선택하게») */
+      var want0 = /^\d{8}$/.test(String(q.from || '')) ? toD(String(q.from)) : null;
+      for (var k = 0; k < 30; k++) {
         var c = await api('/clients/' + id + '/settlement-calendar?year=' + y + '&month=' + m);
         if (top === null) top = +c.unpaid_amt || 0;
         (c.days || []).forEach(function (d) {
@@ -110,13 +112,14 @@
         });
         var minU = days.length ? days.reduce(function (a, d) { return d.date < a ? d.date : a; }, '99999999') : ymd(now);
         var edge = toD(minU); edge.setDate(edge.getDate() - HIST);
-        if (acc >= top && new Date(y, m - 1, 1) <= edge) break;
+        if (acc >= top && new Date(y, m - 1, 1) <= edge && (!want0 || new Date(y, m - 1, 1) <= want0)) break;
         m--; if (!m) { m = 12; y--; }
       }
       days.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       var first = days.length ? days[0].date : null;
       var lastDone = first ? done.filter(function (d) { return d < first; }).sort().pop() || null : null;
       var from = toD(first || ymd(now)); from.setDate(from.getDate() - HIST);
+      if (want0 && want0 < from) from = new Date(want0);
       /* 📅 마지막으로 칠한 날이 45일 창보다 앞이면 그 날(-14일)까지 더 가져온다 (2026-11-24 에보아르코리아 — 칠한 마지막 날 9/7,
          창은 9/18부터라 9/7 정산을 못 봐서 10/2 입금이 «짝 못 찾음»이 됐다). 그래야 그 입금이 어느 정산 몫인지 짝이 지어진다. */
       if (lastDone && lastDone < ymd(from)) {
