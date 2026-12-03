@@ -167,6 +167,15 @@
   </div>
   <div class="hint">한 번에 한 업체씩. 입금 내역과 정산 내역을 붙여넣고 [대조하기] → 입금 한 건마다 어느 정산일 구간 몫인지 찾아 정산금액·실 입금액·차액을 보여줌.</div>
 
+  <!-- 🗓 대조 기간 (2026-12-03 홍팀장 «날짜는 여기에» — 입금·정산 칸 바로 위) -->
+  <div class="row" style="background:#fff8e6;border:1px solid #f0d58a;border-radius:7px;padding:7px 10px;margin:10px 0 0">
+    <label>🗓 정산·입금 가져올 시작일</label>
+    <input type="date" id="abFrom" style="padding:4px">
+    <span>~ 오늘</span>
+    <button class="mini" onclick="abRefetch()" style="font-weight:bold">이 날짜부터 다시 가져오기</button>
+    <button class="mini" onclick="$('abFrom').value='';abRefetch()">자동(기본)으로</button>
+    <span id="abFromStat" class="hint">업체 [입금 확인] 누른 뒤 — 비우면 자동(첫 미정산 45일 전부터)</span>
+  </div>
   <h3>① 입금 내역 <span class="hint">계좌 / 일시 / 입금자명 / 금액 (탭·콤마·공백 구분 다 됨)</span></h3>
   <textarea id="dep" placeholder="123***45678901	2026-09-28 21:38:00	김철수(샘플상회	214,000"></textarea>
   <div id="payers" class="payers"></div>
@@ -196,15 +205,6 @@
 
 <div class="panel" id="resPanel" style="display:none">
   <h3 style="margin-top:0">대조 결과 — <span id="rVendor"></span> <button class="mini" onclick="copyText(CUR.vendor,'업체명')">📋</button></h3>
-  <!-- 🗓 대조 기간 직접 고르기 (2026-12-03 홍팀장 «입금 내역이랑 정산 내역 더 필요하면 날짜 내가 선택하게») -->
-  <div class="row" style="background:#fff8e6;border:1px solid #f0d58a;border-radius:7px;padding:7px 10px;margin:6px 0">
-    <label>🗓 대조에 쓸 정산·입금 — 시작일</label>
-    <input type="date" id="abFrom" style="padding:4px">
-    <span>~ 오늘</span>
-    <button class="mini" onclick="abRefetch()" style="font-weight:bold">이 날짜부터 다시 대조</button>
-    <button class="mini" onclick="$('abFrom').value='';abRefetch()">자동(기본)으로</button>
-    <span id="abFromStat" class="hint">비우면 자동(첫 미정산 45일 전부터). 더 옛날 정산·입금이 필요하면 날짜를 앞으로</span>
-  </div>
   <div class="row" style="background:#f6f8ff;border:1px solid #c9d6f5;border-radius:7px;padding:7px 10px;margin:6px 0">
     <label>📒 입금·정산 원본 보기 — 최근</label>
     <input type="number" id="rawDays" min="1" max="700" value="60" style="width:64px;padding:4px" onkeydown="if(event.key==='Enter')abRaw()"><span>일</span>
@@ -1487,7 +1487,8 @@ function abApplyDraw(){
   const an = AB.cur.anchor ? {...AB.cur.anchor, n: AB.cur.anchor.from === AB.cur.anchor.to ? 1 : 2} : null;
   const lastD = b => { const p = b.dep.parts || [b.dep]; return p[p.length-1].date; };
   el.style.display = '';
-  const lo = AB.cur.loose;
+  /* 🚫 칠한(회색) 구간 차액 경고는 안 띄운다 (2026-12-03 홍팀장 «색칠을 왜 했겠냐, 환불했을 수도 있다, 회색 칠은 신경 쓰지 마라») */
+  const lo = null;
   const loHtml = lo && !lo.diff && lo.rAmt ? `<div style="margin-bottom:8px;padding:8px 10px;border:1px solid #2d7a3a;border-radius:6px;background:#f2fbf3;line-height:1.6">` +
     `✅ 지난 정산 돈 맞음 — ${rangeLabel({from:lo.from, to:lo.to, n:2})} 정산 ${won(lo.sAmt)} · 입금 ${won(lo.dAmt)} → ${won(lo.over)}원 더 들어온 건 ` +
     `<b>${lo.refs.map(r => kDate(r.date)+' '+(r.rs || '환불')+' '+won(r.amt)).join(', ')}</b>로 돌려줌 → 0</div>`
@@ -1619,7 +1620,7 @@ function abRecent(){
   const gap = (s, d) => s === d ? '<span style="color:#2d7a3a">딱 맞음</span>' : s > d ? `<span style="color:#b3261e">${won(s - d)} 덜</span>` : `<span style="color:#1b4fb3">${won(d - s)} 더</span>`;
   const hist = d => {
     const x = (AB.cur.depMap || {})[d.id];
-    if(!x){ const w = AB.cur.loose && AB.cur.loose.why[d.id]; if(w) return `<span style="color:#c0262d">${w}</span>`;
+    if(!x){ const w = AB.cur.loose && AB.cur.loose.why[d.id]; if(w) return `<span class="hint">칠한 정산 몫</span>`;   // 회색(칠한) 구간은 빨간 글씨로 따지지 않는다 (12-03)
       /* 마지막으로 칠한 날 전에 들어온 입금 = 그 전 칠한 정산 몫(가져온 달력 밖) — «짝 못 찾음»으로 겁주지 않는다 (11-24 에보아르 9/1 112,000) */
       const ld = v.lastDone ? dashD(v.lastDone) : '';
       return ld && d.dt.slice(0,10) <= ld ? '<span class="hint">그 전 칠한 정산 몫 (달력 범위 밖)</span>' : '<span class="hint">짝 못 찾음</span>'; }
