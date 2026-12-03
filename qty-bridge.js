@@ -4245,19 +4245,28 @@
       if (!s || !s.ok) return;
       AF.mode = '1';                                              // 켜짐 = 등록 + 오늘 탭 이동까지 한 판(«F3까지만» 은 12-03 폐기)
       var dot = el('qtyb-af');
+      var wasOn = localStorage.getItem('qtybAfOn');
+      localStorage.setItem('qtybAfOn', s.on === '0' ? '0' : '1');
       if (s.on === '0') { if (dot) dot.textContent = ''; return; }
       var seen = localStorage.getItem('qtybAfSent') || '';
+      /* ⚡ 껐다 켜면 바로 한 판 / ⏰ 마감(10·12·14·16시) 10분 전엔 무조건 한 판 (12-03 홍팀장).
+         서버가 켜는 순간·:50 에 취합(보내기)을 하고, 여기선 새 주문이 없어도 당일에 남은 줄까지 한 판 돈다. */
+      var k = afKst(), hh = k.getUTCHours(), mm = k.getUTCMinutes();
+      var dlKey = ([9, 11, 13, 15].indexOf(hh) >= 0 && mm >= 50) ? k.toISOString().slice(0, 10) + '-' + hh : '';
+      var turnedOn = wasOn === '0';
+      var deadline = dlKey && localStorage.getItem('qtybAfDl') !== dlKey && mm >= 51;
       var cut = localStorage.getItem('qtybAfRunning');            // 지난 판이 페이지 이동으로 끊겼으면 다시
       /* ⛔ 막혀 있어도 멈추지 않는다 (12-03 홍팀장 「10분 뒤에는 어떻게 할라고」) — 10분마다 다시 시도,
          사람이 당일·발주 웹을 고치면 저절로 이어진다. 폰 알림은 서버가 같은 사유면 한 번만. */
       var lastTry = +localStorage.getItem('qtybAfTry') || 0;
       var fresh = s.sent && s.sent !== seen;
       var retry = s.hold && Date.now() - lastTry >= 10 * 60000;
-      if (fresh || cut || retry) {
+      if (fresh || cut || retry || turnedOn || deadline) {
         if (s.sent) localStorage.setItem('qtybAfSent', s.sent);
+        if (dlKey) localStorage.setItem('qtybAfDl', dlKey);            // :50 이후 한 판 돌았으면 마감 몫은 끝
         localStorage.setItem('qtybAfRunning', '1');
         localStorage.setItem('qtybAfTry', String(Date.now()));
-        afRun(fresh ? '새 주문' : cut ? '끊긴 판 다시' : '막힌 판 다시');
+        afRun(fresh ? '새 주문' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : '막힌 판 다시');
       } else if (dot) dot.textContent = s.hold ? ('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
     }).catch(function () {});
   }
