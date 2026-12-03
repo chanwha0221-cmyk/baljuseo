@@ -2623,7 +2623,7 @@ function cfgBox(){
   return '<div class="ordbox cfg" id="ordcfg">'
     + '<h3>⚙️ 당일 시트 <button class="ordb2" id="cfg_tg" style="padding:3px 10px;font-size:11.5px;margin-left:6px">주소 바꾸기</button>'
     +   '<span class="cfgst" id="cfg_state">확인 중…</span>'
-    +   '<button class="ordb2" id="cfg_auto" style="padding:3px 10px;font-size:11.5px;margin-left:8px" title="평일 09:30~16:50 10분마다 접수 발주를 당일 시트로 자동으로 보냅니다 (주말·공휴일 제외)">⏱ 자동 보내기 …</button>'
+    +   '<button class="ordb2" id="cfg_auto" style="display:none;padding:3px 10px;font-size:11.5px;margin-left:8px"title="평일 09:30~16:50 10분마다 접수 발주를 당일 시트로 자동으로 보냅니다 (주말·공휴일 제외)">⏱ 자동 보내기 …</button>'
     +   '<span class="hint" id="cfg_auto_last" style="margin-left:6px;font-weight:400"></span>'
     +   '<button class="ordb2" id="cfg_af" style="padding:3px 10px;font-size:11.5px;margin-left:8px" title="보낸 뒤 수량 대조 → 재고 없음 → 발주 웹 F3·F4 까지 (홍팀장 PC 수량 웹 탭이 켜져 있어야 돈다)">🤖 자동 발주 …</button>'
     +   '<span class="hint" id="cfg_af_last" style="margin-left:6px;font-weight:400"></span></h3>'
@@ -2737,7 +2737,7 @@ function cfgBind(){
       const on = fb.dataset.on && fb.dataset.on !== '0';
       const h = fb._hold;
       const why = h && on ? '지금 막혀 있습니다: ' + S(h.step) + ' — ' + S(h.msg) + '\n(10분마다 다시 시도 중)\n\n' : '';
-      if(!confirm(why + (on ? '자동 발주를 끌까요?' : '자동 발주를 켤까요?\n\n한 판 = 수량 대조 → 재고 없음 → 발주 웹 F3 → F4 → 오늘 날짜 탭 이동.\n막히면 폰으로 알리고 10분마다 다시 시도합니다.'))) return;
+      if(!confirm(why + (on ? '자동 발주를 끌까요?\n\n자동 보내기도 같이 꺼집니다 — 접수 발주는 [📤 한번에 보내기]로 직접.' : '자동 발주를 켤까요?\n\n10분마다 접수 발주를 당일 시트로 보내고(자동 보내기 같이 켜짐) 한 판 = 수량 대조 → 재고 없음 → 발주 웹 F3 → F4 → 오늘 날짜 탭 이동.\n막히면 폰으로 알리고 10분마다 다시 시도합니다.'))) return;
       arg = {on: on ? '0' : '1'};
       fb.disabled = true;
       try{
