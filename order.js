@@ -2624,7 +2624,9 @@ function cfgBox(){
     + '<h3>⚙️ 당일 시트 <button class="ordb2" id="cfg_tg" style="padding:3px 10px;font-size:11.5px;margin-left:6px">주소 바꾸기</button>'
     +   '<span class="cfgst" id="cfg_state">확인 중…</span>'
     +   '<button class="ordb2" id="cfg_auto" style="padding:3px 10px;font-size:11.5px;margin-left:8px" title="평일 09:30~16:50 10분마다 접수 발주를 당일 시트로 자동으로 보냅니다 (주말·공휴일 제외)">⏱ 자동 보내기 …</button>'
-    +   '<span class="hint" id="cfg_auto_last" style="margin-left:6px;font-weight:400"></span></h3>'
+    +   '<span class="hint" id="cfg_auto_last" style="margin-left:6px;font-weight:400"></span>'
+    +   '<button class="ordb2" id="cfg_af" style="padding:3px 10px;font-size:11.5px;margin-left:8px" title="보낸 뒤 수량 대조 → 재고 없음 → 발주 웹 F3·F4 까지 (홍팀장 PC 수량 웹 탭이 켜져 있어야 돈다)">🤖 자동 발주 …</button>'
+    +   '<span class="hint" id="cfg_af_last" style="margin-left:6px;font-weight:400"></span></h3>'
     + '<div id="cfg_form" style="display:none;margin-top:9px">'
     +   '<div class="hint" style="margin-bottom:6px">발주를 넣는 시트 주소를 통째로 붙여넣어 주세요. 매월 새 시트로 바뀌면 여기만 갈아끼우시면 됩니다.<br>'
     +     '⚠️ <b>사장님 계정에 편집 권한이 있는 시트</b>여야 합니다.</div>'
@@ -2703,6 +2705,48 @@ function cfgBind(){
       try{ const j = await api('autopushset', {token: ME.token, on}); paintAuto(j); toast(j.on ? '자동 보내기를 켰습니다' : '자동 보내기를 껐습니다'); }
       catch(e){ alert(e.message || '바꾸지 못했습니다'); }
       finally{ ab.disabled = false; }
+    };
+  }
+  /* 🤖 자동 발주 (2026-12-03 홍팀장) — 수량 웹 패널(qty-bridge autoFlow)이 보낸 뒤 대조·재고 없음·발주 웹 F3·F4 까지.
+     누를 때마다 꺼짐 → F3까지(시험) → F4까지 → 꺼짐. 막혀서 멈췄으면(⛔) 누르면 사유를 보여 주고 풀지 묻는다. */
+  const fb = document.getElementById('cfg_af');
+  const paintAf = j => {
+    if(!fb) return;
+    fb.dataset.on = j.on || '0'; fb.dataset.hold = j.hold ? '1' : '';
+    fb._hold = j.hold || null;
+    const lab = {'0': '🤖 자동 발주 꺼짐', 'f3': '🤖 자동 발주 F3까지', '1': '🤖 자동 발주 F4까지'}[j.on || '0'];
+    const off = !j.on || j.on === '0';
+    fb.textContent = j.hold ? '⛔ 자동 발주 멈춤' : lab;
+    fb.style.background = j.hold ? '#fde2e2' : off ? '' : '#e6f6ea';
+    fb.style.color = j.hold ? '#b42318' : off ? '' : '#1a7f37';
+    const l = document.getElementById('cfg_af_last');
+    if(l) l.textContent = j.hold ? (S(j.hold.at).slice(11, 16) + ' ' + S(j.hold.step) + ' — ' + S(j.hold.msg).slice(0, 80))
+      : (j.last && j.last.at ? '마지막 ' + S(j.last.at).slice(11, 16) + ' ' + S(j.last.msg).slice(0, 80) : '');
+  };
+  if(fb){
+    const afTick = () => api('autoflowset', {token: ME.token}).then(paintAf).catch(() => { fb.textContent = '🤖 자동 발주 (서버 준비 전)'; fb.disabled = true; });
+    afTick();
+    if(window.__afTimer) clearInterval(window.__afTimer);
+    window.__afTimer = setInterval(() => {
+      if(!document.getElementById('cfg_af')){ clearInterval(window.__afTimer); window.__afTimer = null; return; }
+      if(!document.hidden) afTick();
+    }, 60000);
+    fb.onclick = async () => {
+      let arg = null;
+      if(fb.dataset.hold){
+        const h = fb._hold || {};
+        if(!confirm('자동 발주가 멈춰 있습니다\n\n' + S(h.at) + ' · ' + S(h.step) + '\n' + S(h.msg) + '\n\n당일 시트·발주 웹을 손으로 정리했으면 [확인] = 다시 돌게 풉니다.')) return;
+        arg = {clearHold: 1};
+      } else {
+        const nx = {'0': 'f3', 'f3': '1', '1': '0'}[fb.dataset.on || '0'];
+        const say = {'f3': 'F3(발주체크)까지만 자동으로 돌립니다 — 통과하면 멈추고 알립니다.', '1': 'F4(발주등록)까지 자동으로 넣습니다.', '0': '자동 발주를 끕니다.'}[nx];
+        if(!confirm(say + '\n\n바꿀까요?')) return;
+        arg = {on: nx};
+      }
+      fb.disabled = true;
+      try{ paintAf(await api('autoflowset', Object.assign({token: ME.token}, arg))); }
+      catch(e){ alert(e.message || '바꾸지 못했습니다'); }
+      finally{ fb.disabled = false; }
     };
   }
   cfgLoad();

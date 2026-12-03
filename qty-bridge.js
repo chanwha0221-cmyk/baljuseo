@@ -1435,7 +1435,7 @@
     p.innerHTML =
       '<div class="hd"><b>📊 발주 대조</b>' +
       '<span class="mut" style="font-size:11px">' + QTYB_VER + '</span><span class="sp"></span>' +
-      '<span class="mut" id="qtyb-stat">준비</span>' +
+      '<span class="mut" id="qtyb-stat">준비</span>' + '<span class="mut" id="qtyb-af" style="margin-left:6px"></span>' +
       '<button id="qtyb-min">—</button><button id="qtyb-x">✕</button></div>' +
       '<div class="bd">' +
       '  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' +
@@ -3997,11 +3997,220 @@
     }
   }
 
+  /* 🤖 자동 발주 (2026-12-03 홍팀장 「10분에 한 번 긁어 온 주문 → 발주대조 → 재고 없음 → 발주 웹 F3 → 이상 없으면 F4,
+        F3 에서 안 넘어가면 폰으로 알림」 · 「발주는 짧게 자주 — 수량 구하기도 좋고 관리팀 부하도 안 걸린다」).
+     차례 : 서버 자동 보내기(10분)가 당일 시트에 새 줄을 붙이면(AUTOPUSH_LAST_SENT 가 바뀌면) 이 패널이
+       ① [📄 가져오기_당일] → ② [🚀 판정대로 실행] → ③ [🚫 재고 없음으로 이동]  (사람이 누르는 버튼 그대로, 확인창만 대신 답함)
+       ④ 상설 웹앱 autorows 로 당일 E:N 읽기 → ⑤ 발주 웹(wk.php)을 숨은 틀에 띄워 붙여넣기 → F3 → 이상 없으면 F4
+       ⑥ 등록된 줄만 오늘 날짜 탭으로(automove — 「➡️ 오늘 시트로 이동」 과 같은 처리: 10칸→9칸·원가·마진 색)
+     하나라도 막히면 그 자리에서 멈추고 서버에 «멈춤»을 적는다(AUTOFLOW_HOLD → 폰 알림). 사람이 풀 때까지 다시 안 돈다.
+     스위치 = 서버 AUTOFLOW_ON ('0' 꺼짐 / 'f3' 발주체크까지만 / '1' 등록까지). 홍팀장 브라우저(qtybStockOn)에서만 돈다. */
+  var AF = { busy: false, log: [] };
+  function afSay(t) { AF.log.push(hhmm() + ' ' + t); if (AF.log.length > 40) AF.log.shift(); try { console.log('[자동 발주] ' + t); } catch (e) {} var s = el('qtyb-af'); if (s) s.textContent = '🤖 ' + hhmm() + ' ' + t; }
+  function afApi(action, extra) {
+    var b = { action: action, key: QTY_KEY }; if (extra) Object.keys(extra).forEach(function (k) { b[k] = extra[k]; });
+    return fetch(QTY_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b) }).then(function (r) { return r.json(); });
+  }
+  function afWait(test, ms, step) {
+    var t0 = Date.now();
+    return new Promise(function (res, rej) {
+      (function poll() {
+        var v; try { v = test(); } catch (e) { v = null; }
+        if (v) return res(v);
+        if (Date.now() - t0 > ms) return rej(new Error('시간 초과 (' + Math.round(ms / 1000) + '초)'));
+        setTimeout(poll, step || 400);
+      })();
+    });
+  }
+  function afSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function afKst() { return new Date(Date.now() + 9 * 3600000); }
+  function afInHours() {
+    var k = afKst(), wd = k.getUTCDay(), hm = k.getUTCHours() * 60 + k.getUTCMinutes();
+    return wd !== 0 && wd !== 6 && hm >= 9 * 60 + 30 && hm <= 17 * 60;
+  }
+  /* 확인창·알림창을 대신 받는다 — answer(msg) 가 true/false 를 정한다. 받은 글은 전부 남긴다. */
+  function afDialogs(w, answer) {
+    var oc = w.confirm, oa = w.alert, got = { confirms: [], alerts: [], refused: [] };
+    w.confirm = function (m) { m = String(m); var ok = !!answer(m); got.confirms.push(m); if (!ok) got.refused.push(m); return ok; };
+    w.alert = function (m) { got.alerts.push(String(m)); };
+    got.restore = function () { w.confirm = oc; w.alert = oa; };
+    return got;
+  }
+  /* ①~③ 수량 웹 쪽 */
+  function afQty() {
+    if (!el(PANEL_ID)) build();
+    var dlg = afDialogs(window, function (m) {
+      if (/^수량 웹에 실제로 겁니다/.test(m)) return true;
+      if (/「재고 없음」 으로 내립니다/.test(m)) return true;
+      return false;                                         // «잡을 수 있는데 안 잡은 것» 등 나머지는 전부 멈춤
+    });
+    var out = { dlg: dlg };
+    return Promise.resolve().then(function () {
+      afSay('당일 읽고 대조 중');
+      var b = el('qtyb-sheet'), t0 = Date.now();
+      b.click();
+      return afWait(function () { return !el('qtyb-sheet').disabled && Date.now() - t0 > 800; }, 240000);
+    }).then(function () {
+      if (dlg.alerts.length) throw new Error('대조 중 알림: ' + dlg.alerts.join(' / '));
+      if (/가져올 주문이 없습니다/.test((el('qtyb-out') || {}).textContent || '')) { out.empty = true; return; }
+      var rb = el('qtyb-run');
+      if (rb && !rb.disabled) {
+        afSay('판정대로 실행 중');
+        var t1 = Date.now(); rb.click();
+        if (!dlg.confirms.length) throw new Error('판정대로 실행 확인창이 안 떴습니다');
+        return afWait(function () { return RUN_DONE && RUN_DONE.at >= t1 && !document.querySelector('#qtyb-run[disabled]') && !el('qtyb-sheet').disabled; }, 600000, 800)
+          .then(function () { return afSleep(1500); })
+          .then(function () { out.run = RUN_DONE; if (RUN_DONE.bad) throw new Error('수량 웹에 못 건 것 ' + RUN_DONE.bad + '건 — ' + ((el('qtyb-runlog') || {}).textContent || '').slice(0, 300)); });
+      }
+    }).then(function () {
+      if (out.empty) return;
+      if (el('qtyb-run')) throw new Error('판정대로 실행 뒤에도 걸 것이 남아 있습니다 — 사람이 봐야 합니다');
+      var sb = el('qtyb-send'), n = +(((sb && sb.textContent) || '').match(/\((\d+)\)/) || [])[1] || 0;
+      if (!n) return;
+      afSay('재고 없음으로 ' + n + '건 내리는 중');
+      var a0 = dlg.alerts.length; sb.click();
+      return afWait(function () { return dlg.refused.length || dlg.alerts.length > a0; }, 180000, 600).then(function () {
+        if (dlg.refused.length) throw new Error('재고 없음 이동 멈춤: ' + dlg.refused[dlg.refused.length - 1].slice(0, 300));
+        var m = dlg.alerts[dlg.alerts.length - 1];
+        if (/내릴 줄이 없습니다/.test(m)) { out.noout = true; return; }          // 다시 세어 보니 그 사이 수량이 생김
+        if (!/재고 없음으로 내렸습니다/.test(m)) throw new Error('재고 없음 이동: ' + m.slice(0, 300));
+        out.sent = SEND_DONE;
+        if (SEND_DONE && (SEND_DONE.errs)) throw new Error('재고 없음 이동 오류 ' + SEND_DONE.errs + '건 — ' + m.slice(0, 300));
+      }).then(function () { return afSleep(4000); });       // 뒤따르는 «사용 수량 맞추기» 가 끝나게 잠깐
+    }).then(function () { AF.dlg = dlg; return out; }, function (e) { AF.dlg = dlg; throw e; });   // 확인창 대신 받기는 판이 끝나고 15초 뒤 푼다(뒤늦은 «사용 수량» 알림창이 빈 탭을 막지 않게)
+  }
+  /* ⑤ 발주 웹 — 숨은 틀(같은 사이트라 바로 만질 수 있다). 사람 탭(wk.php)은 건드리지 않는다. */
+  function afWk(tsv, mode) {
+    var fr = document.getElementById('qtyb-af-wk');
+    if (fr) fr.remove();
+    fr = document.createElement('iframe');
+    fr.id = 'qtyb-af-wk';
+    fr.style.cssText = 'position:fixed;left:-3000px;top:0;width:1600px;height:900px;border:0;visibility:hidden';
+    fr.src = '/gw2/wk.php?af=' + Date.now();
+    document.body.appendChild(fr);
+    var w, d, dlg, res = { lines: tsv.split('\n').length };
+    function $w(id) { return d.getElementById(id); }
+    function msgsTxt() { var m = $w('msgs'); return m ? m.textContent.replace(/\s+/g, ' ').trim() : ''; }
+    return afWait(function () {
+      w = fr.contentWindow; d = fr.contentDocument;
+      var g = d && d.getElementById('gin');
+      return g && g.querySelector('input[data-r="0"][data-c="0"]') && $w('bChk') && $w('bIns');
+    }, 60000, 500).then(function () {
+      if (/login|로그인/i.test(w.location.href) && !$w('gin')) throw new Error('발주 웹 로그인이 풀렸습니다');
+      dlg = afDialogs(w, function (m) { return /대표유통사별로 나뉘어 등록됩니다/.test(m); });   // 나눠 등록만 «예», 나머지는 멈춤
+      ['h1', 'h2', 'h3'].forEach(function (id) { var x = $w(id); if (x && !x.checked) { x.checked = true; x.dispatchEvent(new w.Event('change', { bubbles: true })); } });
+      return afSleep(400);
+    }).then(function () {
+      var gin = $w('gin');
+      var had = Array.prototype.filter.call(gin.querySelectorAll('input[data-k="ord_nm"]'), function (x) { return String(x.value || '').trim() !== ''; }).length;
+      if (had) throw new Error('발주 웹 새 표에 이미 ' + had + '줄이 있습니다 — 손대지 않았습니다');
+      var el0 = gin.querySelector('input[data-r="0"][data-c="0"]');
+      var txt = tsv;
+      if (el0.getAttribute('data-k') !== 'ord_co_nm') txt = tsv.split('\n').map(function (l) { return l.split('\t').slice(1).join('\t'); }).join('\n');
+      var dt = new w.DataTransfer(); dt.setData('text/plain', txt + '\n');
+      el0.dispatchEvent(new w.ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return afSleep(600);
+    }).then(function () {
+      var n = Array.prototype.filter.call($w('gin').querySelectorAll('input[data-k="ord_nm"]'), function (x) { return String(x.value || '').trim() !== ''; }).length;
+      if (n !== res.lines) throw new Error('발주 웹에 ' + res.lines + '줄 넣었는데 ' + n + '줄만 들어갔습니다');
+      afSay('발주체크(F3) ' + n + '줄');
+      $w('msgs').innerHTML = '';
+      $w('bChk').click();
+      return afWait(function () { return !$w('bChk').classList.contains('busy') && (msgsTxt() || dlg.alerts.length || dlg.confirms.length) && !/검사하는 중/.test(msgsTxt()); }, 180000, 500);
+    }).then(function () {
+      var t = msgsTxt();
+      res.check = t;
+      if (dlg.alerts.length) throw new Error('F3 알림: ' + dlg.alerts.join(' / ').slice(0, 600));
+      if (dlg.refused.length) throw new Error('F3 확인창(멈춤): ' + dlg.refused.join(' / ').slice(0, 600));
+      if ($w('bIns').disabled || !/\[발주등록\]\(F4\)을 누를 수 있습니다/.test(t)) throw new Error('F3 통과 못 함: ' + t.slice(0, 600));
+      if (/수량을 잡지 않은|등록이 막히는|잡은 수량보다 많이/.test(t)) throw new Error('F3 수량 경고: ' + t.slice(0, 600));
+      if (mode !== '1') { res.f3only = true; return; }
+      afSay('발주등록(F4)');
+      $w('msgs').innerHTML = '';
+      $w('bIns').click();
+      return afWait(function () { return !$w('bChk').classList.contains('busy') && (/발주 등록되었습니다|이미 등록된 건입니다|등록하지 않았습니다|등록하지 못했습니다/.test(msgsTxt()) || dlg.alerts.length || dlg.refused.length); }, 180000, 500)
+        .then(function () {
+          var t2 = msgsTxt(); res.insert = t2;
+          if (dlg.refused.length) throw new Error('F4 확인창(멈춤): ' + dlg.refused[dlg.refused.length - 1].slice(0, 600));
+          if (dlg.alerts.length) throw new Error('F4 알림: ' + dlg.alerts.join(' / ').slice(0, 600));
+          if (!/발주 등록되었습니다|이미 등록된 건입니다/.test(t2)) throw new Error('F4 결과 확인 못 함: ' + t2.slice(0, 600));
+          res.done = true;
+        });
+    }).then(function () { try { dlg.restore(); } catch (e) {} fr.remove(); return res; },
+            function (e) { try { dlg && dlg.restore(); } catch (x) {} fr.remove(); throw e; });
+  }
+  function afRun(why) {
+    if (AF.busy) return Promise.resolve({ skip: 'busy' });
+    var lk = +localStorage.getItem('qtybAfLock') || 0;
+    if (Date.now() - lk < 15 * 60000) return Promise.resolve({ skip: 'lock' });   // 다른 수량 탭이 도는 중
+    localStorage.setItem('qtybAfLock', String(Date.now()));
+    AF.busy = true;
+    var mode = AF.mode, step = '대조', n = {};
+    afSay('시작 (' + why + ')');
+    return afQty().then(function (q) {
+      n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
+      step = '당일 읽기';
+      return sheetPost('autorows', [], null, 60000);
+    }).then(function (j) {
+      var rows = (j && j.rows) || [];
+      n.rows = rows.length;
+      if (!rows.length) return { nothing: true };
+      if (!j.hasToday) throw new Error('오늘 날짜 탭(' + j.today + ')이 없습니다 — 「📅 오늘 날짜 시트 생성」 먼저');
+      step = '발주 웹';
+      var keys = rows.map(function (r) { return r.k; });
+      return afWk(keys.join('\n'), mode).then(function (w) {
+        if (!w.done) return { f3only: true, w: w };
+        step = '오늘 탭 이동';
+        afSay('등록된 ' + keys.length + '줄 오늘 탭으로');
+        return sheetPost('automove', [], { keys: keys }, 120000).then(function (m) {
+          if (!m || !m.ok) throw new Error((m && m.error) || '오늘 탭으로 못 옮겼습니다 (발주는 등록됨)');
+          n.moved = m.moved;
+          if (m.miss) throw new Error('발주는 등록됐는데 ' + m.miss + '줄을 오늘 탭에서 못 찾아 못 옮겼습니다');
+          return { w: w, m: m };
+        });
+      });
+    }).then(function (r) {
+      var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
+      msg = '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
+      afSay('✅ ' + msg);
+      return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n });
+    }, function (e) {
+      var msg = (e && e.message) || String(e);
+      afSay('⛔ ' + step + ' — ' + msg);
+      return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n }).catch(function () {});
+    }).then(function () {
+      AF.busy = false; localStorage.removeItem('qtybAfLock'); localStorage.removeItem('qtybAfRunning');
+      var dg = AF.dlg; AF.dlg = null; if (dg) setTimeout(function () { if (dg.alerts.length) afSay('알림창 ' + dg.alerts.length + '개 받음'); dg.restore(); }, 15000);
+    });
+  }
+  function afTick() {
+    if (AF.busy || !stockOn() || useMine() || !SHEET_ID || !afInHours()) return;
+    afApi('autoflowget').then(function (s) {
+      if (!s || !s.ok) return;
+      AF.mode = s.on;
+      var dot = el('qtyb-af');
+      if (s.on === '0') { if (dot) dot.textContent = ''; return; }
+      if (s.hold) { if (dot) dot.textContent = '🤖⛔ 멈춤 ' + s.hold.at + ' — ' + s.hold.step + ' (카탈로그에서 풀기)'; return; }
+      var seen = localStorage.getItem('qtybAfSent') || '';
+      var cut = localStorage.getItem('qtybAfRunning');            // 지난 판이 페이지 이동으로 끊겼으면 다시
+      if (s.sent && (s.sent !== seen || cut)) {
+        localStorage.setItem('qtybAfSent', s.sent);
+        localStorage.setItem('qtybAfRunning', '1');
+        afRun(cut ? '끊긴 판 다시' : '새 주문');
+      } else if (dot && !dot.textContent) dot.textContent = '🤖 대기 (' + (s.on === 'f3' ? 'F3까지' : 'F4까지') + ')';
+    }).catch(function () {});
+  }
+  if (window.__QTYB_AF) clearInterval(window.__QTYB_AF);
+  window.__QTYB_AF = setInterval(afTick, 60 * 1000);
+  setTimeout(afTick, 8000);
+
   window.__QTYB = {
     open: function () { if (!el(PANEL_ID)) build(); },
     scanAll: scanAll, scanHere: scanHere, judge: judge, nk: nk,
     idx: function () { return IDX; },
-    stockPush: stockPush, stockRows: stockRows
+    stockPush: stockPush, stockRows: stockRows,
+    auto: function (why) { return afRun(why || '손으로'); }, autoLog: function () { return AF.log.slice(); },
+    autoWk: afWk                                   // 시험용: 발주 웹 틀만 (mode '1' 이 아니면 F3 까지만)
   };
   /* 🧾 업체DB(계산서) → Supabase BIZ_DB (2026-11-10 홍팀장 「업체명 넣으면 사업자번호 나오게」).
      외부유통 현황(mastercco-ext)이 같은 사이트라 그 로그인 토큰(rk_token)으로 읽힌다. 6시간에 한 번, 조용히.
