@@ -169,6 +169,15 @@ window.DM_SS = (function () {
     return { hero: p[0] || '', pack: rest[0] || '', tail: rest.slice(1, 3), mid: p.slice(1, nTop).concat(rest.slice(3)) };
   }
   function short(v, n) { v = String(v || ''); return v.length > n ? v.slice(0, n - 1) + '…' : v; }
+  /* 말줄임표 없이 n자 안으로 — 문장 끝(. ! ? 다 요 …) → 쉼표 → 띄어쓰기 순으로 끊을 자리를 찾는다 (12-03) */
+  function fitText(v, n) {
+    v = String(v || '').trim(); if (v.length <= n) return v;
+    var c = v.slice(0, n), best = -1;
+    c.replace(/[.!?](\s|$)|[다요죠함음니]\.?(\s|$)/g, function (m, a, b, off) { best = off + 1; return m; });
+    if (best < n * 0.5) { var k = c.lastIndexOf(','); if (k >= n * 0.5) best = k; }
+    if (best < n * 0.5) best = c.lastIndexOf(' ');
+    return (best > 0 ? c.slice(0, best) : c).replace(/[\s,]+$/, '');
+  }
 
   function build(DATA, photos, brand, noticeHtml) {
     var d = read(DATA), P = splitLong(photos, d), np = nameParts(DATA.title), mid = P.mid.slice(), h = '';
@@ -268,7 +277,8 @@ window.DM_SS = (function () {
     var checks = [];
     if (DATA.subtitle) checks.push(DATA.subtitle);
     if (d.keep || d.pack) checks.push([d.keep, d.pack].filter(Boolean).join(' · '));
-    checks.slice(0, 2).forEach(function (c, i) { h += '<span class="sp-chk ss-ed ' + (i ? 'sp-y' : 'sp-r') + '">✔ ' + esc(short(c, 44)) + '</span>'; });
+    checks.slice(0, 2).forEach(function (c, i) { var cc = fitText(c, 60), cs = cc.length <= 24 ? 25 : cc.length <= 34 ? 21 : 18;
+      h += '<span class="sp-chk ss-ed ' + (i ? 'sp-y' : 'sp-r') + '" style="font-size:' + cs + 'px">✔ ' + esc(cc) + '</span>'; });
     h += '</div></div>';
     /* POINT 4칸 */
     var pts = d.cps.map(function (c) { return c.head; });
@@ -276,7 +286,10 @@ window.DM_SS = (function () {
     pts = pts.slice(0, 4);
     if (pts.length) {
       h += '<div class="sp-four">' + pts.map(function (t, i) {
-        return '<div class="sp-f">' + ph(mid[i] || P.hero) + '<h3>POINT ' + (i + 1) + '</h3><p class="ss-ed">' + hi(short(t, 60)) + '</p></div>';
+        /* ✂️ «…» 로 자르지 않는다 (2026-12-03 홍팀장 «고객한테 담… 이지랄 해서 팔 거냐») — 글이 길면 글씨를 줄이고,
+           그래도 넘치면 문장 끝에서 끊는다(말줄임표 없음) */
+        var tt = fitText(t, 110), fs = tt.length <= 45 ? 18.5 : tt.length <= 70 ? 16.5 : tt.length <= 90 ? 15 : 13.5;
+        return '<div class="sp-f">' + ph(mid[i] || P.hero) + '<h3>POINT ' + (i + 1) + '</h3><p class="ss-ed" style="font-size:' + fs + 'px">' + hi(tt) + '</p></div>';
       }).join('') + '</div>';
     }
     mid = mid.slice(pts.length);
