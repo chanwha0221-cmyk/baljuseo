@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-03c';
+  var QTYB_VER = '2026-12-03d';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4293,7 +4293,18 @@
         localStorage.setItem('qtybAfRunning', '1');
         localStorage.setItem('qtybAfTry', String(Date.now()));
         afRun(fresh ? '새 주문' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : '막힌 판 다시');
-      } else if (dot) dot.textContent = s.hold ? ('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
+      } else if (!s.hold && Date.now() - (+localStorage.getItem('qtybAfManChk') || 0) >= 10 * 60000) {
+        /* ✍️ 수동 발주 (12-03 홍팀장 「수동 발주만 들어오면 체크해서 진행 — 카탈로그는 받을 때 재고를 보는데 수동은 바로 시트로 간다」)
+           10분마다 당일을 읽어 줄이 남아 있으면 한 판(대조로 수량 잡기부터). 판이 끝나면 등록된 줄은 오늘 탭으로 빠지니 «남은 줄 = 아직 안 한 것». */
+        localStorage.setItem('qtybAfManChk', String(Date.now()));
+        sheetPost('autorows', [], null, 60000).then(function (j) {
+          var n = (j && j.rows && j.rows.length) || 0;
+          if (!n || AF.busy) { if (dot) dot.textContent = '🤖 켜짐 · 대기'; return; }
+          localStorage.setItem('qtybAfRunning', '1');
+          localStorage.setItem('qtybAfTry', String(Date.now()));
+          afRun('당일에 남은 줄 ' + n + '개(수동 발주)');
+        }).catch(function () {});
+      } else if (dot) dot.textContent = s.hold ?('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
     }).catch(function () {});
   }
   if (window.__QTYB_AF) clearInterval(window.__QTYB_AF);
