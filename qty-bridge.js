@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-03b';
+  var QTYB_VER = '2026-12-03c';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -87,6 +87,19 @@
      예전엔 칸을 비워두면 홍팀장 10월 시트로 붙어서, 다른 사람이 설치하자마자 홍팀장 당일 시트를 읽고 옮겼다.
      → 이 브라우저에 직접 넣은 주소만 쓴다. 안 넣었으면 시트 읽기·쓰기를 전부 막는다(SHEET_ID_DEFAULT 는 안내용 기록일 뿐).
      웹앱은 홍팀장 계정으로 돈다 — 다른 사람 시트는 그 시트를 chanwha0221@gmail.com 에 «편집자»로 공유해야 열린다. */
+  /* 💻 다른 PC 를 «홍팀장 PC» 로 만드는 주소 (12-03 제주 출장 — 노트북): 수량 웹 주소 뒤 #qtybsetup=이름 으로 한 번 열면
+     재고 보내기·자동 발주 켜는 브라우저(qtybStockOn)·발주 시트(마찬 12월)·이름표가 들어간다. 회사 PC 와 같이 켜져도 판은 한 대만(서버 찜). */
+  try {
+    var mSet = /[#&]qtybsetup=([^&]*)/.exec(location.hash || '');
+    if (mSet) {
+      localStorage.setItem('qtybStockOn', '1');
+      localStorage.setItem('qtybMin', '1');
+      if (!localStorage.getItem(SKEY)) localStorage.setItem(SKEY, '1haglkzO04E4vfepQR6G3_Aiht4fJW1JbkkpED9s-g20');
+      localStorage.setItem('qtybPcName', decodeURIComponent(mSet[1] || '') || '노트북');
+      history.replaceState(null, '', location.pathname + location.search);
+      setTimeout(function () { alert('✅ 이 PC 를 자동 발주 PC 로 설정했습니다 (' + localStorage.getItem('qtybPcName') + ')\n\n이 수량 웹 탭을 켜 두면 자동 발주가 여기서 돕니다.'); }, 300);
+    }
+  } catch (e) {}
   var SHEET_ID = '';
   try { SHEET_ID = localStorage.getItem(SKEY) || ''; } catch (e) {}
   var NO_SHEET = '📄 발주 시트 주소를 먼저 넣어주세요 (패널의 «📄 발주 시트» 칸 — 본인 월 시트 주소)';
