@@ -2717,11 +2717,13 @@ function cfgBind(){
     fb._hold = j.hold || null;
     const lab = (j.on && j.on !== '0') ? '🤖 자동 발주 켜짐' : '🤖 자동 발주 꺼짐';
     const off = !j.on || j.on === '0';
-    fb.textContent = j.run && !off ? '🤖 진행 중 · ' + S(j.run.step) : j.hold && !off ? '⛔ 자동 발주 막힘' : lab;
-    fb.style.background = off ? '' : j.hold ? '#fde2e2' : '#e6f6ea';
-    fb.style.color = off ? '' : j.hold ? '#b42318' : '#1a7f37';
+    /* 버튼 글자는 켜짐/꺼짐만 — 막힘은 옆 글씨로(12-03 「막힘 버튼이 뭔데」: 막힘 글자를 누르면 «끌까요?»라 꺼졌다) */
+    fb.textContent = j.run && !off ? '🤖 진행 중 · ' + S(j.run.step) : lab;
+    fb.style.background = off ? '#fde2e2' : '#e6f6ea';
+    fb.style.color = off ? '#b42318' : '#1a7f37';
     const l = document.getElementById('cfg_af_last');
-    if(l) l.textContent = j.hold && !off ? ((j.hold.since ? S(j.hold.since).slice(11, 16) + '부터 ' : '') + S(j.hold.step) + ' — ' + S(j.hold.msg).slice(0, 80) + ' (10분마다 다시)')
+    if(l) l.style.color = j.hold && !off ? '#b42318' : '';
+    if(l) l.textContent = j.hold && !off ? '⛔ 막힘 · ' + ((j.hold.since ? S(j.hold.since).slice(11, 16) + '부터 ' : '') + S(j.hold.step) + ' — ' + S(j.hold.msg).slice(0, 80) + ' (10분마다 다시)')
       : (j.last && j.last.at ? '마지막 ' + S(j.last.at).slice(11, 16) + ' ' + S(j.last.msg).slice(0, 80) : '');
   };
   if(fb){
