@@ -2622,7 +2622,9 @@ function orderCard(no, list, master){
 function cfgBox(){
   return '<div class="ordbox cfg" id="ordcfg">'
     + '<h3>⚙️ 당일 시트 <button class="ordb2" id="cfg_tg" style="padding:3px 10px;font-size:11.5px;margin-left:6px">주소 바꾸기</button>'
-    +   '<span class="cfgst" id="cfg_state">확인 중…</span></h3>'
+    +   '<span class="cfgst" id="cfg_state">확인 중…</span>'
+    +   '<button class="ordb2" id="cfg_auto" style="padding:3px 10px;font-size:11.5px;margin-left:8px" title="09:30~16:50 10분마다 접수 발주를 당일 시트로 자동으로 보냅니다 (공휴일 제외)">⏱ 자동 보내기 …</button>'
+    +   '<span class="hint" id="cfg_auto_last" style="margin-left:6px;font-weight:400"></span></h3>'
     + '<div id="cfg_form" style="display:none;margin-top:9px">'
     +   '<div class="hint" style="margin-bottom:6px">발주를 넣는 시트 주소를 통째로 붙여넣어 주세요. 매월 새 시트로 바뀌면 여기만 갈아끼우시면 됩니다.<br>'
     +     '⚠️ <b>사장님 계정에 편집 권한이 있는 시트</b>여야 합니다.</div>'
@@ -2665,6 +2667,28 @@ function cfgBind(){
     }catch(e){ msg.textContent = e.message || '저장하지 못했습니다'; }
     finally{ sv.disabled = false; }
   };
+  /* ⏱ 자동 보내기 켜기/끄기 (2026-12-03 홍팀장) — 09:30~16:50 10분마다 서버(pg_cron)가 [📤 한번에 보내기]를 대신 누른다. */
+  const ab = document.getElementById('cfg_auto');
+  const paintAuto = j => {
+    if(!ab) return;
+    ab.dataset.on = j.on ? '1' : '0';
+    ab.textContent = j.on ? '⏱ 자동 보내기 켜짐' : '⏸ 자동 보내기 꺼짐';
+    ab.style.background = j.on ? '#e6f6ea' : '#fde2e2';
+    ab.style.color = j.on ? '#1a7f37' : '#b42318';
+    const l = document.getElementById('cfg_auto_last');
+    if(l) l.textContent = j.last && j.last.at ? '마지막 자동 ' + j.last.at.slice(5) + ' · ' + j.last.sent + '묶음' + (j.last.fail && j.last.fail.length ? ' · 실패 ' + j.last.fail.length : '') : '';
+  };
+  if(ab){
+    api('autopushset', {token: ME.token}).then(paintAuto).catch(() => { ab.textContent = '⏱ 자동 보내기 ?'; });
+    ab.onclick = async () => {
+      const on = ab.dataset.on !== '1';
+      if(!on && !confirm('자동 보내기를 끌까요?\n\n끄면 접수 발주는 [📤 한번에 보내기]로 직접 보내셔야 합니다.')) return;
+      ab.disabled = true;
+      try{ const j = await api('autopushset', {token: ME.token, on}); paintAuto(j); toast(j.on ? '자동 보내기를 켰습니다' : '자동 보내기를 껐습니다'); }
+      catch(e){ alert(e.message || '바꾸지 못했습니다'); }
+      finally{ ab.disabled = false; }
+    };
+  }
   cfgLoad();
 }
 
