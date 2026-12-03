@@ -2676,10 +2676,26 @@ function cfgBind(){
     ab.style.background = j.on ? '#e6f6ea' : '#fde2e2';
     ab.style.color = j.on ? '#1a7f37' : '#b42318';
     const l = document.getElementById('cfg_auto_last');
-    if(l) l.textContent = j.last && j.last.at ? '마지막 자동 ' + j.last.at.slice(5) + ' · ' + j.last.sent + '묶음' + (j.last.fail && j.last.fail.length ? ' · 실패 ' + j.last.fail.length : '') : '';
+    const hm = s => S(s).slice(11, 16);
+    if(l) l.textContent = (j.last && j.last.at ? '확인 ' + hm(j.last.at) : '')
+      + (j.sent && j.sent.at ? ' · 마지막 보냄 ' + hm(j.sent.at) + ' ' + j.sent.sent + '묶음 ' + j.sent.lines + '줄' + (j.sent.fail ? ' · 실패 ' + j.sent.fail : '') : '');
   };
+  /* 🔄 1분마다 상태 다시 읽기 — 자동으로 보낸 게 새로 생기면 발주 목록도 저절로 새로고침 (12-03 홍팀장 「새로고침 눌러야 보인다」).
+     줄 고치는 중(EDIT_NO)엔 목록을 안 건드린다. 발주 화면이 닫히면(버튼이 없어지면) 멈춘다. */
+  const tick = (first) => api('autopushset', {token: ME.token}).then(j => {
+    paintAuto(j);
+    const key = j.sent && j.sent.at ? j.sent.at + '|' + j.sent.sent : '';
+    if(!first && key && key !== window.__apSentKey && !EDIT_NO && typeof reloadOrders === 'function') reloadOrders();
+    window.__apSentKey = key;
+  });
   if(ab){
-    api('autopushset', {token: ME.token}).then(paintAuto).catch(() => { ab.textContent = '⏱ 자동 보내기 ?'; });
+    tick(true).catch(() => { ab.textContent = '⏱ 자동 보내기 ?'; });
+    if(window.__apTimer) clearInterval(window.__apTimer);
+    window.__apTimer = setInterval(() => {
+      if(!document.getElementById('cfg_auto')){ clearInterval(window.__apTimer); window.__apTimer = null; return; }
+      if(document.hidden) return;
+      tick(false).catch(() => {});
+    }, 60000);
     ab.onclick = async () => {
       const on = ab.dataset.on !== '1';
       if(!on && !confirm('자동 보내기를 끌까요?\n\n끄면 접수 발주는 [📤 한번에 보내기]로 직접 보내셔야 합니다.')) return;
