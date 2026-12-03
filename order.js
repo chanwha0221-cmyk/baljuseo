@@ -2717,7 +2717,7 @@ function cfgBind(){
     fb._hold = j.hold || null;
     const lab = (j.on && j.on !== '0') ? '🤖 자동 발주 켜짐' : '🤖 자동 발주 꺼짐';
     const off = !j.on || j.on === '0';
-    fb.textContent = j.hold && !off ? '⛔ 자동 발주 막힘' : lab;
+    fb.textContent = j.run && !off ? '🤖 진행 중 · ' + S(j.run.step) : j.hold && !off ? '⛔ 자동 발주 막힘' : lab;
     fb.style.background = off ? '' : j.hold ? '#fde2e2' : '#e6f6ea';
     fb.style.color = off ? '' : j.hold ? '#b42318' : '#1a7f37';
     const l = document.getElementById('cfg_af_last');
@@ -2740,7 +2740,23 @@ function cfgBind(){
       if(!confirm(why + (on ? '자동 발주를 끌까요?' : '자동 발주를 켤까요?\n\n한 판 = 수량 대조 → 재고 없음 → 발주 웹 F3 → F4 → 오늘 날짜 탭 이동.\n막히면 폰으로 알리고 10분마다 다시 시도합니다.'))) return;
       arg = {on: on ? '0' : '1'};
       fb.disabled = true;
-      try{ paintAf(await api('autoflowset', Object.assign({token: ME.token}, arg))); }
+      try{
+        const j = await api('autoflowset', Object.assign({token: ME.token}, arg));
+        paintAf(j);
+        /* ⏹ 돌던 판이 있으면 패널이 몇 초 안에 멈추고 «어디까지 했는지» 를 남긴다 → 그 글을 받아 바로 띄운다 (12-03 홍팀장) */
+        if(arg.on === '0' && j.run){
+          const t0 = Date.now(), was = j.last && j.last.at;
+          toast('자동 발주 «' + S(j.run.step) + '» 중 — 바로 멈추는 중…');
+          const wait = async () => {
+            const k = await api('autoflowset', {token: ME.token}).catch(() => null);
+            if(k) paintAf(k);
+            if(k && k.last && k.last.at !== was && /중지/.test(S(k.last.msg))){ alert('자동 발주 중지\n\n' + S(k.last.msg)); return; }
+            if(Date.now() - t0 < 90000) setTimeout(wait, 3000);
+            else alert('자동 발주를 껐는데 패널에서 «멈춤» 기록이 안 왔습니다.\n마지막 단계: ' + S(j.run.step) + '\n수량 웹 탭이 닫혔거나 응답이 늦은 것 — 당일 시트·발주 웹 [발주 조회]를 확인해 주세요.');
+          };
+          setTimeout(wait, 3000);
+        }
+      }
       catch(e){ alert(e.message || '바꾸지 못했습니다'); }
       finally{ fb.disabled = false; }
     };
