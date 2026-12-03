@@ -2708,19 +2708,20 @@ function cfgBind(){
     };
   }
   /* 🤖 자동 발주 (2026-12-03 홍팀장) — 수량 웹 패널(qty-bridge autoFlow)이 보낸 뒤 대조·재고 없음·발주 웹 F3·F4 까지.
-     누를 때마다 꺼짐 → F3까지(시험) → F4까지 → 꺼짐. 막혀서 멈췄으면(⛔) 누르면 사유를 보여 주고 풀지 묻는다. */
+     한 판 = 대조 → 재고 없음 → F3 → F4 → 오늘 날짜 탭 이동. 버튼은 꺼짐 ↔ 켜짐 두 가지(«F3까지만»은 12-03 폐기 — 등록이 안 돼 발주가 쌓인다).
+     막혀도(⛔) 패널이 10분마다 다시 시도한다 — 버튼으로 풀 필요 없음, 사유만 보여 준다. */
   const fb = document.getElementById('cfg_af');
   const paintAf = j => {
     if(!fb) return;
     fb.dataset.on = j.on || '0'; fb.dataset.hold = j.hold ? '1' : '';
     fb._hold = j.hold || null;
-    const lab = {'0': '🤖 자동 발주 꺼짐', 'f3': '🤖 자동 발주 F3까지', '1': '🤖 자동 발주 F4까지'}[j.on || '0'];
+    const lab = (j.on && j.on !== '0') ? '🤖 자동 발주 켜짐' : '🤖 자동 발주 꺼짐';
     const off = !j.on || j.on === '0';
-    fb.textContent = j.hold ? '⛔ 자동 발주 멈춤' : lab;
-    fb.style.background = j.hold ? '#fde2e2' : off ? '' : '#e6f6ea';
-    fb.style.color = j.hold ? '#b42318' : off ? '' : '#1a7f37';
+    fb.textContent = j.hold && !off ? '⛔ 자동 발주 막힘' : lab;
+    fb.style.background = off ? '' : j.hold ? '#fde2e2' : '#e6f6ea';
+    fb.style.color = off ? '' : j.hold ? '#b42318' : '#1a7f37';
     const l = document.getElementById('cfg_af_last');
-    if(l) l.textContent = j.hold ? (S(j.hold.at).slice(11, 16) + ' ' + S(j.hold.step) + ' — ' + S(j.hold.msg).slice(0, 80))
+    if(l) l.textContent = j.hold && !off ? ((j.hold.since ? S(j.hold.since).slice(11, 16) + '부터 ' : '') + S(j.hold.step) + ' — ' + S(j.hold.msg).slice(0, 80) + ' (10분마다 다시)')
       : (j.last && j.last.at ? '마지막 ' + S(j.last.at).slice(11, 16) + ' ' + S(j.last.msg).slice(0, 80) : '');
   };
   if(fb){
@@ -2733,16 +2734,11 @@ function cfgBind(){
     }, 60000);
     fb.onclick = async () => {
       let arg = null;
-      if(fb.dataset.hold){
-        const h = fb._hold || {};
-        if(!confirm('자동 발주가 멈춰 있습니다\n\n' + S(h.at) + ' · ' + S(h.step) + '\n' + S(h.msg) + '\n\n당일 시트·발주 웹을 손으로 정리했으면 [확인] = 다시 돌게 풉니다.')) return;
-        arg = {clearHold: 1};
-      } else {
-        const nx = {'0': 'f3', 'f3': '1', '1': '0'}[fb.dataset.on || '0'];
-        const say = {'f3': 'F3(발주체크)까지만 자동으로 돌립니다 — 통과하면 멈추고 알립니다.', '1': 'F4(발주등록)까지 자동으로 넣습니다.', '0': '자동 발주를 끕니다.'}[nx];
-        if(!confirm(say + '\n\n바꿀까요?')) return;
-        arg = {on: nx};
-      }
+      const on = fb.dataset.on && fb.dataset.on !== '0';
+      const h = fb._hold;
+      const why = h && on ? '지금 막혀 있습니다: ' + S(h.step) + ' — ' + S(h.msg) + '\n(10분마다 다시 시도 중)\n\n' : '';
+      if(!confirm(why + (on ? '자동 발주를 끌까요?' : '자동 발주를 켤까요?\n\n한 판 = 수량 대조 → 재고 없음 → 발주 웹 F3 → F4 → 오늘 날짜 탭 이동.\n막히면 폰으로 알리고 10분마다 다시 시도합니다.'))) return;
+      arg = {on: on ? '0' : '1'};
       fb.disabled = true;
       try{ paintAf(await api('autoflowset', Object.assign({token: ME.token}, arg))); }
       catch(e){ alert(e.message || '바꾸지 못했습니다'); }

@@ -4187,17 +4187,22 @@
     if (AF.busy || !stockOn() || useMine() || !SHEET_ID || !afInHours()) return;
     afApi('autoflowget').then(function (s) {
       if (!s || !s.ok) return;
-      AF.mode = s.on;
+      AF.mode = '1';                                              // 켜짐 = 등록 + 오늘 탭 이동까지 한 판(«F3까지만» 은 12-03 폐기)
       var dot = el('qtyb-af');
       if (s.on === '0') { if (dot) dot.textContent = ''; return; }
-      if (s.hold) { if (dot) dot.textContent = '🤖⛔ 멈춤 ' + s.hold.at + ' — ' + s.hold.step + ' (카탈로그에서 풀기)'; return; }
       var seen = localStorage.getItem('qtybAfSent') || '';
       var cut = localStorage.getItem('qtybAfRunning');            // 지난 판이 페이지 이동으로 끊겼으면 다시
-      if (s.sent && (s.sent !== seen || cut)) {
-        localStorage.setItem('qtybAfSent', s.sent);
+      /* ⛔ 막혀 있어도 멈추지 않는다 (12-03 홍팀장 「10분 뒤에는 어떻게 할라고」) — 10분마다 다시 시도,
+         사람이 당일·발주 웹을 고치면 저절로 이어진다. 폰 알림은 서버가 같은 사유면 한 번만. */
+      var lastTry = +localStorage.getItem('qtybAfTry') || 0;
+      var fresh = s.sent && s.sent !== seen;
+      var retry = s.hold && Date.now() - lastTry >= 10 * 60000;
+      if (fresh || cut || retry) {
+        if (s.sent) localStorage.setItem('qtybAfSent', s.sent);
         localStorage.setItem('qtybAfRunning', '1');
-        afRun(cut ? '끊긴 판 다시' : '새 주문');
-      } else if (dot && !dot.textContent) dot.textContent = '🤖 대기 (' + (s.on === 'f3' ? 'F3까지' : 'F4까지') + ')';
+        localStorage.setItem('qtybAfTry', String(Date.now()));
+        afRun(fresh ? '새 주문' : cut ? '끊긴 판 다시' : '막힌 판 다시');
+      } else if (dot) dot.textContent = s.hold ? ('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
     }).catch(function () {});
   }
   if (window.__QTYB_AF) clearInterval(window.__QTYB_AF);
