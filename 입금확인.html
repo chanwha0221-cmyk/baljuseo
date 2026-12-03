@@ -1258,6 +1258,7 @@ async function abPick(id){
   if(AB.busy) return;
   const c = AB.list.find(x => x.id === id) || (AB.cur && AB.cur.c.id === id ? AB.cur.c : null); if(!c) return;
   if(!(await brOpen())) return;
+  if(!PD.loaded) await pdLoad();
   AB.busy = true; abStat(`${esc(c.ch || c.name)} 정산달력·입금 내역 불러오는 중…`);
   try{
     const fromSel = ((AB.fromSel || {})[id] || '').replace(/-/g, '');
@@ -1388,13 +1389,50 @@ function abLoose(S, D, m, best){
   noPay = noPay.filter(s => !ack.has(s.date + '|' + (-s.amt)));
   return {from:S[s0].date, to:S[best.s].date, sAmt, dAmt, refs, rAmt, over:dAmt - sAmt, diff, n:looseD.length, why, noPay, short, gaps, acked};
 }
+/* ✔ 칠한 정산 몫 (2026-12-03 홍팀장 시엘리마켓 11/28 63,300 = 9/22 미입금 7,500 + 11/9~20 덜 받은 55,800 —
+   이미 칠한 날 몫인데 도구가 «안 칠한 입금»으로 11/23~27 에 붙여 보드 774,500 을 711,200 으로 보였다. «정산은 공식으로 다 못 잡는다»).
+   ① 자동: 칠한 구간이 덜 받은 금액과 딱 같은 입금 1건은 그 구간 몫. ② 손 표시: 입금 줄 [✔ 칠한 정산 몫] — Supabase PAGE:ipg-paintdep(모든 PC 공용).
+   표시한 입금은 이번 대조·«안 칠한 입금»에서 빠진다. 키 = 업체id|입금일시(분)|금액 */
+const PD_ID = 'ipg-paintdep', PD = {items:[], rev:0, loaded:false};
+const pdKey = (cid, d) => cid + '|' + String(d.dt).slice(0,16) + '|' + d.amt;
+const pdGet = (cid, d) => PD.items.find(x => x.k === pdKey(cid, d));
+async function pdLoad(){
+  try{ const j = await rfCall({action:'pageget', id:PD_ID}); PD.items = (j.page && j.page.html && JSON.parse(j.page.html).items) || []; PD.rev = j.page ? j.page.rev : 0; PD.loaded = true; }
+  catch(e){ toast('칠한 정산 몫 표시를 못 불러옴: ' + e.message); }
+}
+async function pdSave(fn){
+  for(let t = 0; t < 3; t++){
+    fn(PD.items);
+    try{ const j = await rfCall({action:'pageset', id:PD_ID, html:JSON.stringify({v:1, items:PD.items}), baseRev:PD.rev}); PD.rev = j.rev; return true; }
+    catch(e){
+      if(!e.conflict){ alert('저장 못 함: ' + e.message); await pdLoad(); return false; }
+      const j = await rfCall({action:'pageget', id:PD_ID}); PD.items = (j.page && JSON.parse(j.page.html).items) || []; PD.rev = j.page ? j.page.rev : 0;
+    }
+  }
+  alert('저장 못 함 — 새로고침 후 다시'); return false;
+}
+async function pdMark(id, off){
+  const {c, v} = AB.cur, d = v.deps.find(x => String(x.id) === String(id)); if(!d) return;
+  const k = pdKey(c.id, d), nm = c.ch || c.name;
+  if(off){ if(!confirm(`${nm} ${d.dt.slice(0,10)} ${won(d.amt)}원 «칠한 정산 몫» 표시를 풉니다 (다시 이번 대조에 들어감)`)) return; }
+  else{
+    const why = prompt(`${nm} ${d.dt.slice(0,10)} ${won(d.amt)}원을 «이미 칠한 정산 몫»으로 표시합니다.\n이번 대조·안 칠한 입금에서 빠집니다. 메모(어느 정산 몫인지, 비워도 됨):`, '');
+    if(why === null) return;
+    d._why = why.trim();
+  }
+  if(!(await pdSave(a => { const i = a.findIndex(x => x.k === k); if(i >= 0) a.splice(i, 1); if(!off) a.push({k, co:nm, dt:d.dt.slice(0,16), amt:d.amt, why:d._why || '', at:rfYmd()}); }))) return;
+  const keep = AB.cur; keep._autoDone = false; keep.auto = null; abFill();
+  if(typeof DUN !== 'undefined'){ delete DUN.res[c.id]; keep.user = true; dunCheck(); }
+}
 function abFill(){
   const {c, v} = AB.cur;
+  /* ✔ 칠한 정산 몫 — 손 표시 + 자동(칠한 구간 덜 받은 금액과 딱 같은 입금) 은 대조에서 뺀다 */
+  const pdOut = d => pdGet(c.id, d) || (AB.cur.auto || {})[d.id];
   $('rawOut').innerHTML = ''; rgStat('');   // 업체 바뀌면 원본 보기 비움
   /* 💡 이름은 달라도 이미 칠한 정산 연속 합과 딱 같은 입금은 대조에 넣는다 (2026-11-30 홍팀장 썬푸드마켓 «여기도 강훈으로 입금한 건 빼야지» —
      11/12~20 은 «강훈» 1,411,200 으로 받아 칠해 놨는데 대조표가 11/12 부터 미정산 2,573,200 으로 잡았다) */
   AB.cur.guess = abGuessDeps(v, c, false);
-  const all = v.deps.filter(d => abHit(d.name, c) || AB.cur.guess[d.id]).sort((a,b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+  const all = v.deps.filter(d => (abHit(d.name, c) || AB.cur.guess[d.id]) && !pdOut(d)).sort((a,b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
   // 이 업체 환불(그룹웨어 입금요청, 지급 끝난 것) — 날짜 = 지급일
   AB.cur.refs = (v.refs || []).filter(r => [r.co, r.hd, r.tg].some(n => abHit(n, c)))
     .map(r => ({date:dashD(String(r.dt).slice(0,8)), amt:r.amt, name:r.co || vendorFromPayer(r.hd), rs:r.rs})).sort((a,b) => a.date < b.date ? -1 : 1);
@@ -1455,6 +1493,20 @@ function abFill(){
   PICK = {d:[], s:[]}; AB_FULL = true;
   delete $('startSel').dataset.pick; delete $('depSel').dataset.pick;
   run();
+  /* ① 자동 — 칠한 날로만 된 구간이 덜 받았고(N원), 그 뒤 미정산 구간에 붙은 입금 1건이 딱 N원이면 그 칠한 구간 몫 (한 번만 다시 돌림) */
+  if(!AB.cur._autoDone && CUR){
+    AB.cur._autoDone = true;
+    const un = new Set(v.days.map(d => dashD(d.date))), auto = {};
+    const short = CUR.blocks.filter(b => (b.rs || []).length && !b.rs.some(r => un.has(r.date)) && b.dep && ((b.diff || 0) - (b.carry || 0)) > 0)
+      .map(b => ({label:rangeLabel(b), amt:(b.diff || 0) - (b.carry || 0)}));
+    CUR.blocks.forEach(b => {
+      if(!b.dep || (b.dep.parts && b.dep.parts.length > 1) || !(b.rs || []).some(r => un.has(r.date))) return;
+      const i = short.findIndex(s => s.amt === b.dep.amt); if(i < 0) return;
+      const d = deps.find(x => x.dt.slice(0,10) === b.dep.date && x.amt === b.dep.amt); if(!d) return;
+      auto[d.id] = short.splice(i, 1)[0];
+    });
+    if(Object.keys(auto).length){ AB.cur.auto = auto; return abFill(); }
+  }
 }
 /* 📒 입금·정산 원본 보기 (2026-11-25 홍팀장 «입금 확인 누르고 나서 기간 넣게 — 대조가 왜 맞췄다는지 모르겠으니
    입금이랑 정산을 라이브로 보고 내가 판단해서 달력에 칠하겠다»). 대조는 그대로 두고, 고른 업체의 N일치
@@ -1663,13 +1715,17 @@ function abRecent(){
     const w = x.with ? ` <span class="hint">(입금 ${x.with.length}건 합 ${won(x.dAmt)})</span>` : '';
     return `${per(x.from, x.to, x.n)} ${won(x.sAmt)} · ${gap(x.sAmt, x.dAmt)}${w}`;
   };
+  const pdBtn = d => ` <button class="mini" title="이미 칠한 정산 몫인 입금 — 이번 대조·안 칠한 입금에서 뺌 (모든 PC 공용 저장)" onclick="pdMark('${d.id}')">✔ 칠한 정산 몫</button>`;
   const tag = d => {
+    const pm = pdGet(c.id, d), au = (AB.cur.auto || {})[d.id];
+    if(pm) return `<span class="hint">칠한 정산 몫 ✔ 표시함${pm.why ? ' · ' + esc(pm.why) : ''}</span> <button class="mini" onclick="pdMark('${d.id}',1)">풀기</button>`;
+    if(au) return `<span class="hint">칠한 정산 몫 · ${au.label} 덜 받은 ${won(au.amt)} 채움 (자동)</span>`;
     if(anc.has(d.id)) return '⚓ 시작점 · ' + hist(d);
     if((AB.cur.fill || {})[d.id]) return '<span class="hint">지난 정산</span> · ' + AB.cur.loose.why[d.id];
     if(used.has(d.id)){
       const b = cur[d.dt.slice(0,10) + '|' + d.amt];
       const what = b ? `${per(b.from, b.to, b.n)} ${won(b.amt)} · ${gap(b.amt, b.dep.amt - (b.ref ? b.ref.amt : 0))}` : '';
-      return `<b style="color:#1b4fb3">이번 대조</b> ${what}`;
+      return `<b style="color:#1b4fb3">이번 대조</b> ${what}` + pdBtn(d);
     }
     return (anc.has(d.id) ? '⚓ 시작점 · ' : '<span class="hint">지난 정산</span> · ') + hist(d);
   };
@@ -1845,6 +1901,7 @@ function dunRows(){
 // 후보마다 대조 돌리기 — 입금확인 화면 칸(①②③)을 잠깐 빌려 쓴다(전체 대조 abAll 과 같은 방식)
 async function dunCheck(){
   if(DUN.busy) return;
+  if(!PD.loaded) await pdLoad();   // ✔ 칠한 정산 몫 표시를 먼저 받아야 «안 칠한 입금»이 맞다
   // 독촉 후보 먼저, 그다음 나머지 미수 업체 전부(미정산 목록 «실제 남은 돈» 칸)
   const cand = new Set(dunBoard().map(c => c.id));
   const list = (AB.list || []).filter(c => !DUN.res[c.id]).sort((a, b) => (cand.has(b.id) - cand.has(a.id)) || b.unpaid - a.unpaid);
@@ -2267,7 +2324,7 @@ function tabGo(k){
   if(k === 'rf'){ rfDraw(); rfSync(); }
 }
 { const _c = abConnect; abConnect = async function(){ await _c(); rfSync(); }; }
-rfLoad();
+rfLoad(); pdLoad();
 { const _c = abConnect; abConnect = async function(){ DUN.res = {}; await _c(); if(BR_OK) dunCheck(); }; }
 // 칠하고 나면 그 업체(전체 칠하기면 전부) 실제 남은 돈을 다시 대조
 { const _a = abApply; abApply = async function(){ const id = AB.cur && AB.cur.c.id; await _a(); if(id && !AB.busy){ delete DUN.res[id]; dunCheck(); } }; }
