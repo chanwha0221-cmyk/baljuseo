@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-03a';
+  var QTYB_VER = '2026-12-03b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4049,12 +4049,15 @@
   /* ⏹ 단계 문턱 — 단계마다 서버에 «지금 이것 하는 중» 을 적고, 그 사이 스위치가 꺼졌으면 여기서 멈춘다.
      state = 여기서 멈추면 남는 상태(수습용 안내, 12-03 홍팀장 「어떤 작업 중에 멈췄다고 알려줘야 수습 가능」).
      F4 를 누른 뒤엔 문턱이 없다 — 등록됐는데 오늘 탭 이동이 안 된 상태가 제일 수습하기 어려워서 끝까지 간다. */
+  /* 🖥🖥 이 브라우저 이름표 — 회사 PC·노트북이 같이 켜져 있어도 서버 찜(claim)으로 한 판은 한 대만 돈다 */
+  function afId() { var v = localStorage.getItem('qtybAfId'); if (!v) { v = 'pc' + Math.random().toString(36).slice(2, 10); localStorage.setItem('qtybAfId', v); } return v; }
+  function afPc() { return localStorage.getItem('qtybPcName') || (/Windows/.test(navigator.userAgent) ? 'Windows' : 'PC') + '·' + afId().slice(-4); }
   function afStopErr(state, where) { var e = new Error(state); e.stopped = true; e.where = where || AF.where || ''; return e; }
   function afGate(step, state) {
     if (AF.stop) return Promise.reject(afStopErr(state, step));
     AF.where = step;
     afSay(step);
-    return afApi('autoflowstep', { step: step }).then(function (s) {
+    return afApi('autoflowstep', { step: step, id: afId(), pc: afPc() }).then(function (s) {
       if (s && s.ok && s.on === '0') AF.stop = true;
       if (AF.stop) throw afStopErr(state, step);
     }, function (e) { if (e && e.stopped) throw e; });      // 기록이 안 돼도 흐름은 그대로
@@ -4190,6 +4193,14 @@
     AF.busy = true;
     var mode = AF.mode, step = '대조', n = {};
     AF.runCut = null; AF.where = '';
+    var unbusy = function () { AF.busy = false; localStorage.removeItem('qtybAfLock'); localStorage.removeItem('qtybAfRunning'); };
+    return afApi('autoflowstep', { step: '시작', claim: 1, id: afId(), pc: afPc() }).then(function (c) {
+      if (c && c.busy) { afSay('다른 PC(' + c.by + ')가 돌리는 중 — 이 PC 는 쉼'); unbusy(); return { skip: 'other' }; }
+      if (c && c.on === '0') { unbusy(); return { skip: 'off' }; }
+      return afRunGo(why, mode, step, n);
+    }, function () { unbusy(); return { skip: 'claimfail' }; });
+  }
+  function afRunGo(why, mode, step, n) {
     afWatchStart();
     afSay('시작 (' + why + ')');
     return afQty().then(function (q) {
