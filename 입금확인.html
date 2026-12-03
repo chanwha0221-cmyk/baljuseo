@@ -29,6 +29,7 @@
   .grid td.on{background:#f4f7ff}
   .grid input{width:100%;border:0;padding:5px 6px;font-size:13px;font-family:Consolas,monospace;background:transparent}
   .grid input:focus{outline:2px solid #2b5cd6}
+  .grid td.gsel{background:#ffe9a8!important}
   /* 결과 */
   table.res{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}
   table.res td,table.res th{border:1px solid #ccc;padding:6px 8px}
@@ -181,6 +182,10 @@
   <div id="payers" class="payers"></div>
 
   <h3>② 정산 내역 <span class="hint">가로 6칸 고정 — 일자·요일 / 면세·과세 / 면세·과세. 그날 정산 = 3~6칸 합</span></h3>
+  <!-- ➕ 여러 칸 골라 합계 (2026-12-03 홍팀장) — 끌기 / Shift+클릭 = 범위, Ctrl+클릭 = 하나씩 더하기, Esc = 해제 -->
+  <div id="gsum" style="position:sticky;top:0;z-index:3;background:#fffbe8;border:1px solid #f0d58a;border-radius:6px;padding:6px 10px;margin-bottom:4px;font-size:14px">
+    <span class="hint">칸을 끌어서 고르거나 Shift·Ctrl+클릭 → 합계</span>
+  </div>
   <div class="grid"><table><thead><tr>
     <th>#</th><th class="pA">1칸 (일자)</th><th class="pA">2칸 (요일)</th><th class="pB">3칸 (면세)</th><th class="pB">4칸 (과세)</th><th class="pC">5칸 (면세)</th><th class="pC">6칸 (과세)</th>
   </tr></thead><tbody id="gbody"></tbody></table></div>
@@ -357,6 +362,37 @@ function gridBuild(n){
   }
 }
 function cell(r, c){ return $('gbody').querySelector(`input[data-r="${r}"][data-c="${c}"]`); }
+/* ➕ 칸 여러 개 골라 합계 — 끌기·Shift = 사각형 범위, Ctrl = 하나씩 더하고 빼기 (2026-12-03 홍팀장) */
+const GS = {sel: new Set(), anc: null, drag: false};
+function gsKey(el){ return el.dataset.r + '|' + el.dataset.c; }
+function gsRect(a, b){
+  const [r1, c1] = a.split('|').map(Number), [r2, c2] = b.split('|').map(Number);
+  for(let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) for(let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) GS.sel.add(r + '|' + c);
+}
+function gsDraw(){
+  $('gbody').querySelectorAll('td.gsel').forEach(td => td.classList.remove('gsel'));
+  let sum = 0, n = 0, nums = 0;
+  GS.sel.forEach(k => { const [r, c] = k.split('|'); const el = cell(+r, +c); if(!el) return; el.parentNode.classList.add('gsel'); n++;
+    const v = String(el.value).replace(/[^\d.-]/g, ''); if(v && !isNaN(+v) && +c >= 2){ sum += +v; nums++; } });
+  $('gsum').innerHTML = n > 1 ? `선택 <b>${n}</b>칸 (금액 ${nums}칸) · 합계 <b style="font-size:17px;color:#b45309">${won(sum)}</b>원 <button class="mini" onclick="copyText('${sum}','합계')">📋</button> <button class="mini" onclick="GS.sel.clear();gsDraw()">해제</button>`
+    : '<span class="hint">칸을 끌어서 고르거나 Shift·Ctrl+클릭 → 합계</span>';
+}
+$('gbody').addEventListener('mousedown', e => {
+  const el = e.target.closest('input[data-r]'); if(!el) return;
+  const k = gsKey(el);
+  if(e.shiftKey && GS.anc){ e.preventDefault(); gsRect(GS.anc, k); }
+  else if(e.ctrlKey || e.metaKey){ e.preventDefault(); GS.sel.has(k) ? GS.sel.delete(k) : GS.sel.add(k); GS.anc = k; }
+  else { GS.sel.clear(); GS.sel.add(k); GS.anc = k; GS.drag = true; }
+  gsDraw();
+});
+$('gbody').addEventListener('mouseover', e => {
+  if(!GS.drag) return; const el = e.target.closest('input[data-r]'); if(!el) return;
+  const k = gsKey(el); if(k === GS.anc) return;
+  GS.sel.clear(); gsRect(GS.anc, k); gsDraw();
+  if(document.activeElement) document.activeElement.blur(); window.getSelection().removeAllRanges();
+});
+document.addEventListener('mouseup', () => { GS.drag = false; });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && GS.sel.size){ GS.sel.clear(); gsDraw(); } });
 function gridData(){ return [...$('gbody').rows].map((tr, r) => CI.map(c => cell(r,c).value.trim())); }
 function gridClear(){ $('gbody').querySelectorAll('input').forEach(x => x.value=''); gridSave(); }
 function gridSave(){ ls('ipg_grid', JSON.stringify(gridData())); }
