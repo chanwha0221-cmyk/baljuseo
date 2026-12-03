@@ -2623,7 +2623,7 @@ function cfgBox(){
   return '<div class="ordbox cfg" id="ordcfg">'
     + '<h3>⚙️ 당일 시트 <button class="ordb2" id="cfg_tg" style="padding:3px 10px;font-size:11.5px;margin-left:6px">주소 바꾸기</button>'
     +   '<span class="cfgst" id="cfg_state">확인 중…</span>'
-    +   '<button class="ordb2" id="cfg_auto" style="padding:3px 10px;font-size:11.5px;margin-left:8px" title="09:30~16:50 10분마다 접수 발주를 당일 시트로 자동으로 보냅니다 (공휴일 제외)">⏱ 자동 보내기 …</button>'
+    +   '<button class="ordb2" id="cfg_auto" style="padding:3px 10px;font-size:11.5px;margin-left:8px" title="평일 09:30~16:50 10분마다 접수 발주를 당일 시트로 자동으로 보냅니다 (주말·공휴일 제외)">⏱ 자동 보내기 …</button>'
     +   '<span class="hint" id="cfg_auto_last" style="margin-left:6px;font-weight:400"></span></h3>'
     + '<div id="cfg_form" style="display:none;margin-top:9px">'
     +   '<div class="hint" style="margin-bottom:6px">발주를 넣는 시트 주소를 통째로 붙여넣어 주세요. 매월 새 시트로 바뀌면 여기만 갈아끼우시면 됩니다.<br>'
