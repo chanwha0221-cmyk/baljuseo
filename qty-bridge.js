@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-03e';
+  var QTYB_VER = '2026-12-04a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -89,6 +89,42 @@
      웹앱은 홍팀장 계정으로 돈다 — 다른 사람 시트는 그 시트를 chanwha0221@gmail.com 에 «편집자»로 공유해야 열린다. */
   /* 💻 다른 PC 를 «홍팀장 PC» 로 만드는 주소 (12-03 제주 출장 — 노트북): 수량 웹 주소 뒤 #qtybsetup=이름 으로 한 번 열면
      재고 보내기·자동 발주 켜는 브라우저(qtybStockOn)·발주 시트(마찬 12월)·이름표가 들어간다. 회사 PC 와 같이 켜져도 판은 한 대만(서버 찜). */
+  /* 🤖 자동 발주는 «자동 탭» 한 곳에서만 돈다 (2026-12-04 홍팀장 「중간에 수량 확인해야 하는데 충돌난다, 그럴 때마다 끌 수도 없고」).
+     qtybStockOn 은 브라우저 단위라 수량 웹을 두 개 열면 어느 탭에서든 자동이 돌았다 — 자동이 사람 탭 버튼을 눌러 화면을 가로챘다.
+     sessionStorage = 탭 단위(새로고침엔 남고 탭을 닫으면 사라진다). 자동 탭은 살아 있다는 표시(qtybAutoBeat)를 남기고,
+     다른 탭은 그걸 보고 «도는 탭이 없다» 를 알려 준다(조용히 멈추는 게 제일 위험하다). */
+  var AUTOTAB = 'qtybAutoTab', BEAT = 'qtybAutoBeat', BEAT_OLD = 3 * 60000;
+  function autoTab() { try { return sessionStorage.getItem(AUTOTAB) === '1'; } catch (e) { return false; } }
+  function afBeat() { if (!autoTab()) return; try { localStorage.setItem(BEAT, String(Date.now())); } catch (e) {} }
+  function beatAge() { try { return Date.now() - (+localStorage.getItem(BEAT) || 0); } catch (e) { return 1e9; } }
+  function setAutoTab(v) {
+    try {
+      if (v) sessionStorage.setItem(AUTOTAB, '1');
+      else { sessionStorage.removeItem(AUTOTAB); try { localStorage.removeItem(BEAT); } catch (e2) {} }
+    } catch (e) {}
+    afBeat();
+    try { afTabPaint(); } catch (e) {}
+  }
+  /* 🙋 사람이 수량 웹을 쓰는 동안은 자동이 한 턴 쉰다 — 끄지 않아도 비키게 (12-04).
+     자동 탭에서 나는 클릭은 자동이 스스로 누르는 것이라 세지 않는다. localStorage 라 같은 브라우저의 다른 탭에서도 보인다. */
+  var HUMAN = 'qtybHumanAt', HUMAN_QUIET = 3 * 60000;
+  function humanTouch() { if (autoTab()) return; try { localStorage.setItem(HUMAN, String(Date.now())); } catch (e) {} }
+  function humanAge() { try { return Date.now() - (+localStorage.getItem(HUMAN) || 0); } catch (e) { return 1e9; } }
+  function afTabPaint() {
+    var b = el('qtyb-aftab'), s = el('qtyb-aftabst');
+    if (!b) return;                                     // 패널이 아직 안 그려졌으면 나중에 build() 가 부른다
+    var on = autoTab();
+    b.textContent = on ? '🤖 이 탭이 자동 발주 탭' : '🤖 이 탭에서 돌리기';
+    b.style.background = on ? '#e6f6ea' : '';
+    b.style.color = on ? '#1a7f37' : '';
+    if (s) s.textContent = on
+      ? '자동 발주는 이 탭에서만 돕니다 — 수량을 직접 보실 땐 새 탭으로 하나 더 여세요(그 탭은 자동이 안 건드립니다).'
+      : (beatAge() < BEAT_OLD ? '자동 발주는 다른 탭에서 돕니다 — 이 탭은 편히 쓰세요.' : '지금 자동 발주를 도는 탭이 없습니다.');
+  }
+  try {
+    document.addEventListener('click', humanTouch, true);
+    document.addEventListener('keydown', humanTouch, true);
+  } catch (e) {}
   try {
     var mSet = /[#&]qtybsetup=([^&]*)/.exec(location.hash || '');
     if (mSet) {
@@ -96,8 +132,9 @@
       localStorage.setItem('qtybMin', '1');
       if (!localStorage.getItem(SKEY)) localStorage.setItem(SKEY, '1haglkzO04E4vfepQR6G3_Aiht4fJW1JbkkpED9s-g20');
       localStorage.setItem('qtybPcName', decodeURIComponent(mSet[1] || '') || '노트북');
+      setAutoTab(true);                                   // 🔴 이 주소로 연 «그 탭» 만 자동 탭이 된다
       history.replaceState(null, '', location.pathname + location.search);
-      setTimeout(function () { alert('✅ 이 PC 를 자동 발주 PC 로 설정했습니다 (' + localStorage.getItem('qtybPcName') + ')\n\n이 수량 웹 탭을 켜 두면 자동 발주가 여기서 돕니다.'); }, 300);
+      setTimeout(function () { alert('✅ 이 PC 를 자동 발주 PC 로 설정했습니다 (' + localStorage.getItem('qtybPcName') + ')\n\n자동 발주는 «이 탭» 에서만 돕니다 — 켜 두세요.\n수량을 직접 보실 땐 수량 웹을 새 탭으로 하나 더 여시면 서로 안 부딪칩니다.'); }, 300);
     }
   } catch (e) {}
   var SHEET_ID = '';
@@ -1520,6 +1557,11 @@
       '    <button class="pri" id="qtyb-stockgo">📤 카탈로그 재고 보내기</button>' +
       '    <span class="mut" id="qtyb-stock">바뀌면 바로 + 30분마다 자동 (이 탭이 켜져 있을 때)</span>' +
       '  </div>' +
+      /* 🤖 자동 발주는 이 탭에서만 — 수량을 직접 보실 탭과 부딪히지 않게 (2026-12-04) */
+      '  <div style="display:flex;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap">' +
+      '    <button id="qtyb-aftab">🤖 이 탭에서 돌리기</button>' +
+      '    <span class="mut" id="qtyb-aftabst"></span>' +
+      '  </div>' +
       /* ⚠️ 재고없음 급증·전송 차단 알림 자리 (2026-10-20) — 평소엔 숨어 있다 */
       '  <div id="qtyb-stockwarn" style="display:none;margin-top:6px;padding:7px 9px;border:1px solid #f0a;border-radius:7px;background:#fff0f6;color:#a0005a;font-weight:700;line-height:1.45"></div>' +
       /* 🧹 겹친 대기·증량 정리 기록 (2026-10-26) — 오늘 정리한 게 없으면 숨어 있다 */
@@ -1548,6 +1590,12 @@
       try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
       stockPush(false);
     };
+    /* 🤖 이 탭을 자동 발주 탭으로 / 해제 (2026-12-04) — 자동 탭 하나만 판을 돌리고, 나머지 탭은 홍팀장 몫이다 */
+    el('qtyb-aftab').onclick = function () {
+      if (autoTab()) { if (!confirm('이 탭에서 자동 발주를 그만 돌릴까요?\n\n다른 탭을 자동 탭으로 지정하지 않으면 자동 발주가 아무 데서도 안 돕니다.')) return; setAutoTab(false); }
+      else { setAutoTab(true); }
+    };
+    afTabPaint();
     el('qtyb-pre').onclick = function () { preGrab(this); };
     /* 📌 지금 잡기 — 적은 것은 이 브라우저에 기억한다(패널을 다시 띄워도 남음) */
     (function () {
@@ -1630,7 +1678,10 @@
     };
     cfgPaint();
     /* 📦 채널팀 배포판은 «수량 사이트 ↔ 시트» 만 (2026-10-16 홍팀장) — 우리 카탈로그로 보내는 줄은 숨긴다 */
-    if (!stockOn()) { var srow = el('qtyb-stockgo'); if (srow && srow.parentNode) srow.parentNode.style.display = 'none'; }
+    if (!stockOn()) {
+      var srow = el('qtyb-stockgo'); if (srow && srow.parentNode) srow.parentNode.style.display = 'none';
+      var arow = el('qtyb-aftab'); if (arow && arow.parentNode) arow.parentNode.style.display = 'none';   // 자동 발주 PC 가 아니면 탭 지정 줄도 숨긴다
+    }
     sheetName();
     /* 📄 시트에서 가져오기 — 당일 탭(=넣을 발주)과 오늘 날짜 탭(=이미 나간 것)을 한 번에 읽는다.
        붙여넣기를 시키지 않는다(홍팀장 2026-09-28 「시트와 웹이 유기적으로 안 돌아간다」). */
@@ -4271,9 +4322,27 @@
       if (!s || !s.ok) return;
       AF.mode = '1';                                              // 켜짐 = 등록 + 오늘 탭 이동까지 한 판(«F3까지만» 은 12-03 폐기)
       var dot = el('qtyb-af');
+      /* 🤖 ① 자동은 «자동 탭» 에서만 — 사람 탭은 상태만 보여 주고 아무것도 안 한다 (12-04).
+         사람 탭에서는 localStorage 도 건드리지 않는다: qtybAfOn 을 먼저 써 버리면 자동 탭의 «껐다 켬» 판정이 깨진다. */
+      if (!autoTab()) {
+        if (dot) dot.textContent = s.on === '0' ? ''
+          : (beatAge() < BEAT_OLD ? '🤖 자동 발주는 다른 탭에서 돕니다 — 이 탭은 편히 쓰세요'
+                                  : '🤖⛔ 자동 발주 켜짐인데 도는 탭이 없습니다 — 아래 [🤖 이 탭에서 돌리기]');
+        afTabPaint();
+        return;
+      }
+      afBeat();
       var wasOn = localStorage.getItem('qtybAfOn');
-      localStorage.setItem('qtybAfOn', s.on === '0' ? '0' : '1');
-      if (s.on === '0') { if (dot) dot.textContent = ''; return; }
+      if (s.on === '0') { localStorage.setItem('qtybAfOn', '0'); if (dot) dot.textContent = ''; return; }
+      /* 🙋 ② 사람이 수량 웹을 쓰는 동안은 한 턴 쉰다 (12-04 홍팀장 「중간에 수량 확인해야 하는데 그럴 때마다 끌 수도 없고」).
+         qtybAfOn 은 여기서 쓰지 않는다 — 쉬는 사이에 «껐다 켬» 신호가 사라지면 켜도 안 도는 것처럼 보인다.
+         이미 돌고 있는 판은 끊지 않는다(중간에 끊는 쪽이 더 위험하다) — 시작만 미룬다. */
+      var hAge = humanAge();
+      if (hAge < HUMAN_QUIET) {
+        if (dot) dot.textContent = '🤖 사람 작업 중 — 자동은 쉬는 중 (' + Math.ceil((HUMAN_QUIET - hAge) / 1000) + '초 뒤 재개)';
+        return;
+      }
+      localStorage.setItem('qtybAfOn', '1');
       var seen = localStorage.getItem('qtybAfSent') || '';
       /* ⚡ 껐다 켜면 바로 한 판 / ⏰ 마감(10·12·14·16시) 10분 전엔 무조건 한 판 (12-03 홍팀장).
          서버가 켜는 순간·:50 에 취합(보내기)을 하고, 여기선 새 주문이 없어도 당일에 남은 줄까지 한 판 돈다. */
