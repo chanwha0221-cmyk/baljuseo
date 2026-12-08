@@ -4200,7 +4200,7 @@
     var out = [];
     String(m).split('\n').forEach(function (ln) {
       var x = ln.match(/^\s*·\s*(.+?)\s*\[([^\]]*)\]\s*잡은 수량\s*(-?\d+)\s*\/\s*오늘 이미\s*(-?\d+)\s*\+\s*이번\s*(-?\d+)\s*=\s*(-?\d+)\s*\((-?\d+)개 초과\)/);
-      if (x) out.push({ item: x[1], co: x[2], got: +x[3], sent: +x[4], add: +x[5], excess: +x[7] });
+      if (x) out.push({ item: x[1].replace(/^(\s*\[[^\]]*\]\s*)+/, ''), co: x[2],   // «[품절칸] 초대왕 생대구» 머리표 떼기 — 붙은 채로 재고 없음 보내면 당일에서 못 찾는다(12-08) got: +x[3], sent: +x[4], add: +x[5], excess: +x[7] });
     });
     return out;
   }
