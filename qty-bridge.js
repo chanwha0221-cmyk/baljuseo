@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-08b';
+  var QTYB_VER = '2026-12-08c';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4275,6 +4275,7 @@
      판 맨 앞에서 [📦 가져오기_재고없음] → (빠진 대기·증량은 그 버튼이 원래 스스로 건다) → [↩️ 여유분 당일로 올리기] 를 누른다.
      그다음 평소처럼 당일 대조~F4 로 가니 올린 줄도 같은 판에 실린다. 실패해도 판은 막지 않는다(당일 몫은 그대로 돈다). */
   var AF_NONE_EVERY = 30 * 60000;
+  var AF_PEND = 'qtybAfPendMove';   // 🔒 12-08 등록(F4)했는데 아직 오늘 탭으로 못 옮긴 줄 열쇠
   function afNoneDue() { return Date.now() - (+localStorage.getItem('qtybAfNone') || 0) >= AF_NONE_EVERY; }
   function afNone() {
     if (!el(PANEL_ID)) build();
@@ -4312,16 +4313,33 @@
   function afRunGo(why, mode, step, n) {
     afWatchStart();
     afSay('시작 (' + why + ')');
-    var noneP = afNoneDue() ? afNone().then(function (r) { n.none = r.msg; afSay('📦 재고 없음 ' + r.msg); },
-      function (e) { if (e && e.stopped) throw e; n.none = '실패: ' + ((e && e.message) || e); afSay('📦 재고 없음 다시 보기 실패 — ' + n.none + ' (당일 몫은 그대로 진행)'); })
-      : Promise.resolve();
-    return noneP.then(function () { step = '대조'; return afQty(); }).then(function (q) {
+    var noneP = function () {        // 지난 판 등록분 옮기기가 끝난 뒤에 돈다(동시에 돌면 당일 줄이 엉킨다)
+      return afNoneDue() ? afNone().then(function (r) { n.none = r.msg; afSay('📦 재고 없음 ' + r.msg); },
+        function (e) { if (e && e.stopped) throw e; n.none = '실패: ' + ((e && e.message) || e); afSay('📦 재고 없음 다시 보기 실패 — ' + n.none + ' (당일 몫은 그대로 진행)'); })
+        : Promise.resolve();
+    };
+    /* 🔒 12-08 지난 판에 발주 웹 등록(F4)까지 하고 오늘 탭으로 못 옮긴 줄이 있으면 그것부터 옮긴다.
+       안 옮기고 다음 판을 돌리면 당일에 남은 그 줄을 또 등록한다(두 번 등록). 못 옮기면 이 판은 멈춘다. */
+    var pendP = (function () {
+      var pm = null;
+      try { pm = JSON.parse(localStorage.getItem(AF_PEND) || 'null'); } catch (e) {}
+      if (!pm || !pm.keys || !pm.keys.length) return Promise.resolve();
+      step = '지난 판 등록분 옮기기';
+      return sheetPost('automove', [], { keys: pm.keys }, 120000).then(function (m) {
+        if (!m || !m.ok) throw new Error('지난 판에 발주 웹 등록까지 한 ' + pm.keys.length + '줄을 오늘 탭으로 못 옮겼습니다 — ' + ((m && m.error) || '응답 없음') + ' (두 번 등록 막으려고 이번 판 멈춤)');
+        localStorage.removeItem(AF_PEND);
+        n.pend = (m.moved || 0) + '줄';
+        afSay('📦 지난 판 등록분 ' + (m.moved || 0) + '줄 오늘 탭으로' + (m.miss ? ' (당일에 없던 ' + m.miss + '줄은 이미 옮겨져 있던 것)' : ''));
+      });
+    })();
+    return pendP.then(noneP).then(function () { step = '대조'; return afQty(); }).then(function (q) {
       n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
       step = '당일 읽기';
       return sheetPost('autorows', [], null, 60000);
     }).then(function (j) {
       var rows = (j && j.rows) || [];
       n.rows = rows.length;
+      if (j && j.manual) { n.manual = j.manual; afSay('✋ 손으로 발주 웹에 보낸 ' + j.manual + '줄은 건너뜀(「오늘 시트로 이동」이 옮김)'); }
       if (!rows.length) return { nothing: true };
       if (!j.hasToday) throw new Error('오늘 날짜 탭(' + j.today + ')이 없습니다 — 「📅 오늘 날짜 시트 생성」 먼저');
       step = '발주 웹';
@@ -4333,20 +4351,25 @@
         });
       }).then(function (w) {
         if (!w.done) return { f3only: true, w: w };
+        /* 🔒 12-08 등록(F4) 끝 — 옮기기 전에 적어 둔다. 이 뒤에 끊기거나(새로고침·끄기) 옮기기가 실패해도 다음 판이 먼저 옮긴다(두 번 등록 방지) */
+        try { localStorage.setItem(AF_PEND, JSON.stringify({ keys: keys, at: Date.now() })); } catch (e) {}
         step = '오늘 탭 이동';
         /* F4 뒤라도 끄면 넘기지 않는다 (12-03 홍팀장 「취소해야 하는 주문이면 어떻게 할라고 넘기기까지 다 하고 멈추냐」) */
         return afGate('오늘 탭 이동 (' + keys.length + '줄)', '🚨 발주 웹 등록(F4)까지 끝 — ' + keys.length + '줄 등록됨. 오늘 날짜 탭으로는 안 옮겼고 당일 시트 그대로. 취소할 주문이면 발주 웹 [발주 조회]에서 취소').then(function () {
           return sheetPost('automove', [], { keys: keys }, 120000);
         }).then(function (m) {
-          if (!m || !m.ok) throw new Error((m && m.error) || '오늘 탭으로 못 옮겼습니다 (발주는 등록됨)');
+          if (!m || !m.ok) throw new Error(((m && m.error) || '오늘 탭으로 못 옮겼습니다') + ' (발주는 등록됨 — 다음 판이 먼저 옮깁니다)');
+          localStorage.removeItem(AF_PEND);
           n.moved = m.moved;
-          if (m.miss) throw new Error('발주는 등록됐는데 ' + m.miss + '줄을 오늘 탭에서 못 찾아 못 옮겼습니다');
+          if (m.dup) throw new Error('오늘 탭으로 옮긴 ' + m.dup + '줄을 당일에서 못 찾아 못 지웠습니다(그 사이 다른 곳이 옮김) — 오늘 탭 ' + m.row + '행부터 같은 줄이 두 번 있는지 확인');
+          if (m.miss) throw new Error('발주는 등록됐는데 ' + m.miss + '줄을 당일에서 못 찾아 못 옮겼습니다');
           return { w: w, m: m };
         });
       });
     }).then(function (r) {
       var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
-      msg = (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
+      if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
+      msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
       afSay('✅ ' + msg);
       return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n });
     }, function (e) {
@@ -4359,6 +4382,7 @@
       afSay('⛔ ' + step + ' — ' + msg);
       return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n }).catch(function () {});
     }).then(function () {
+      sheetPost('autoidle', [], null, 30000).catch(function () {});   // 🔒 12-08 「자동 발주 넣는 중」 표시 지우기(사람 「🚚 발주 웹으로 보내기」 다시 열림)
       afWatchEnd(); AF.stop = false;
       AF.busy = false; localStorage.removeItem('qtybAfLock'); localStorage.removeItem('qtybAfRunning');
       var dg = AF.dlg; AF.dlg = null; if (dg) setTimeout(function () { if (dg.alerts.length) afSay('알림창 ' + dg.alerts.length + '개 받음'); dg.restore(); }, 15000);
