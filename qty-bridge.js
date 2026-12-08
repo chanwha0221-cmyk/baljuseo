@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-04a';
+  var QTYB_VER = '2026-12-08a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4264,10 +4264,51 @@
       return afRunGo(why, mode, step, n);
     }, function () { unbusy(); return { skip: 'claimfail' }; });
   }
+  /* 📦 재고 없음 30분마다 다시 보기 (2026-12-08 홍팀장 「재고 없음은 30분마다 한 번씩 봐줘」 — 손으로 끌어올리다 자동 판과 겹침).
+     판 맨 앞에서 [📦 가져오기_재고없음] → (빠진 대기·증량은 그 버튼이 원래 스스로 건다) → [↩️ 여유분 당일로 올리기] 를 누른다.
+     그다음 평소처럼 당일 대조~F4 로 가니 올린 줄도 같은 판에 실린다. 실패해도 판은 막지 않는다(당일 몫은 그대로 돈다). */
+  var AF_NONE_EVERY = 30 * 60000;
+  function afNoneDue() { return Date.now() - (+localStorage.getItem('qtybAfNone') || 0) >= AF_NONE_EVERY; }
+  function afNone() {
+    if (!el(PANEL_ID)) build();
+    localStorage.setItem('qtybAfNone', String(Date.now()));          // 실패해도 30분 뒤에 다시(1분마다 되풀이 안 하게)
+    var dlg = afDialogs(window, function (m) { return /^「재고 없음」 에서 「당일」 로 올립니다/.test(m); });
+    var out = { up: 0, msg: '' };
+    var busyNow = function () {
+      var nb = el('qtyb-none'), ag = el('qtyb-actgo'), lg = (el('qtyb-uplog') || {}).textContent || '';
+      return (nb && nb.disabled) || (ag && ag.disabled) || /거는 중|다시 읽는 중/.test(lg);
+    };
+    var settled = function () {                                        // 2.5초 동안 조용하면 끝(대기·증량 건 뒤 다시 읽기까지 기다림)
+      var calm = 0;
+      return afWait(function () { if (busyNow()) { calm = 0; return false; } calm += 500; return calm >= 2500; }, 300000, 500, '재고 없음 다시 보던 중 — 당일로 올렸을 수 있으니 당일·재고 없음 탭 확인');
+    };
+    return afGate('재고 없음 다시 보기', '아무것도 안 올렸습니다 — 재고 없음·당일 시트 그대로').then(function () {
+      var t0 = Date.now(); el('qtyb-none').click();
+      return afWait(function () { return !el('qtyb-none').disabled && Date.now() - t0 > 800; }, 240000, 400);
+    }).then(settled).then(function () {
+      if (dlg.alerts.length) throw new Error(dlg.alerts.join(' / ').slice(0, 300));
+      var up = el('qtyb-upgo');
+      if (!up) { out.msg = /비어 있습니다/.test((el('qtyb-out') || {}).textContent || '') ? '비어 있음' : '올릴 것 없음'; return; }
+      return afGate('재고 없음 → 당일 올리기', '재고 없음을 읽기만 했습니다 — 당일로는 안 올림').then(function () {
+        up = el('qtyb-upgo'); var t1 = Date.now(); up.click();
+        if (!dlg.confirms.length) throw new Error('당일로 올리기 확인창이 안 떴습니다');
+        return afWait(function () { var u = el('qtyb-upgo'), lg = (el('qtyb-uplog') || {}).textContent || ''; return Date.now() - t1 > 800 && u && !u.disabled && /올린 것|\S/.test(lg); }, 300000, 600,
+          '재고 없음 → 당일 올리던 중 — 올라갔을 수 있으니 당일 탭 확인');
+      }).then(function () {
+        var lg = (el('qtyb-uplog') || {}).textContent || '';
+        var m = lg.match(/— (\d+)줄/g) || [];
+        out.up = m.reduce(function (s, x) { return s + (+x.replace(/\D/g, '') || 0); }, 0);
+        out.msg = '올림 ' + out.up + '줄' + (/못 올린 것/.test(lg) ? ' (못 올린 것 있음)' : '');
+      });
+    }).then(function () { dlg.restore(); return out; }, function (e) { dlg.restore(); throw e; });
+  }
   function afRunGo(why, mode, step, n) {
     afWatchStart();
     afSay('시작 (' + why + ')');
-    return afQty().then(function (q) {
+    var noneP = afNoneDue() ? afNone().then(function (r) { n.none = r.msg; afSay('📦 재고 없음 ' + r.msg); },
+      function (e) { if (e && e.stopped) throw e; n.none = '실패: ' + ((e && e.message) || e); afSay('📦 재고 없음 다시 보기 실패 — ' + n.none + ' (당일 몫은 그대로 진행)'); })
+      : Promise.resolve();
+    return noneP.then(function () { step = '대조'; return afQty(); }).then(function (q) {
       n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
       step = '당일 읽기';
       return sheetPost('autorows', [], null, 60000);
@@ -4298,7 +4339,7 @@
       });
     }).then(function (r) {
       var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
-      msg = '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
+      msg = (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
       afSay('✅ ' + msg);
       return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n });
     }, function (e) {
@@ -4359,13 +4400,14 @@
       /* ✍️ 수동 발주 = 대신 발주 [📤 발주 넣고 당일 시트로 바로 보내기]를 누르면 서버가 AUTOFLOW_KICK 을 찍는다 → 바로 한 판(대조로 재고 파악부터 F4까지)
          (12-03 홍팀장 「수동은 받을 때 재고를 안 보고 바로 시트로 가니 그 버튼이 재고 파악부터 F4까지 하게」) */
       var kick = s.kick && s.kick !== (localStorage.getItem('qtybAfKick') || '');
-      if (fresh || cut || retry || turnedOn || deadline || kick) {
+      var noneDue = afNoneDue();                                     // 📦 재고 없음 30분마다 (12-08)
+      if (fresh || cut || retry || turnedOn || deadline || kick || noneDue) {
         if (s.sent) localStorage.setItem('qtybAfSent', s.sent);
         if (s.kick) localStorage.setItem('qtybAfKick', s.kick);
         if (dlKey) localStorage.setItem('qtybAfDl', dlKey);            // :50 이후 한 판 돌았으면 마감 몫은 끝
         localStorage.setItem('qtybAfRunning', '1');
         localStorage.setItem('qtybAfTry', String(Date.now()));
-        afRun(fresh ? '새 주문' : kick ? '수동 발주 바로 보내기' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : '막힌 판 다시');
+        afRun(fresh ? '새 주문' : kick ? '수동 발주 바로 보내기' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : retry ? '막힌 판 다시' : '재고 없음 30분');
       } else if (dot) dot.textContent = s.hold ?('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
     }).catch(function () {});
   }
