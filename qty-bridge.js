@@ -1,4 +1,4 @@
-/* qty-bridge.js — 수량 웹(service.masterc.co.kr/qty) 위에 얹는 발주 대조 패널
+﻿/* qty-bridge.js — 수량 웹(service.masterc.co.kr/qty) 위에 얹는 발주 대조 패널
  * ─────────────────────────────────────────────────────────────────────────
  * 왜 여기(남의 페이지)에서 도느냐 :
  *   수량 웹은 마스터(본사) PHP 시스템이고 CORS 를 안 열어 준다 — 2026-09-28 실측:
@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-08c';
+  var QTYB_VER = '2026-12-08d';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4194,7 +4194,17 @@
     }).then(function () { AF.dlg = dlg; return out; }, function (e) { AF.dlg = dlg; throw e; });   // 확인창 대신 받기는 판이 끝나고 15초 뒤 푼다(뒤늦은 «사용 수량» 알림창이 빈 탭을 막지 않게)
   }
   /* ⑤ 발주 웹 — 숨은 틀(같은 사이트라 바로 만질 수 있다). 사람 탭(wk.php)은 건드리지 않는다. */
-  function afWk(tsv, mode, gate) {
+  /* ⚖️ F4 확인창 «수량웹에서 잡은 수량보다 많이 넣는 발주가 있습니다» 줄 읽기 — 발주 웹 wk.js 문구 그대로:
+     «· 상품 [창고] 잡은 수량 3 / 오늘 이미 2 + 이번 2 = 4 (1개 초과)» */
+  function afOverParse(m) {
+    var out = [];
+    String(m).split('\n').forEach(function (ln) {
+      var x = ln.match(/^\s*·\s*(.+?)\s*\[([^\]]*)\]\s*잡은 수량\s*(-?\d+)\s*\/\s*오늘 이미\s*(-?\d+)\s*\+\s*이번\s*(-?\d+)\s*=\s*(-?\d+)\s*\((-?\d+)개 초과\)/);
+      if (x) out.push({ item: x[1], co: x[2], got: +x[3], sent: +x[4], add: +x[5], excess: +x[7] });
+    });
+    return out;
+  }
+  function afWk(tsv, mode, gate, overOk) {
     var fr = document.getElementById('qtyb-af-wk');
     if (fr) fr.remove();
     fr = document.createElement('iframe');
@@ -4211,7 +4221,16 @@
       return g && g.querySelector('input[data-r="0"][data-c="0"]') && $w('bChk') && $w('bIns');
     }, 60000, 500, '발주 웹을 여는 중 — 아직 아무것도 안 넣음, 당일 시트 그대로').then(function () {
       if (/login|로그인/i.test(w.location.href) && !$w('gin')) throw new Error('발주 웹 로그인이 풀렸습니다');
-      dlg = afDialogs(w, function (m) { return /대표유통사별로 나뉘어 등록됩니다/.test(m); });   // 나눠 등록만 «예», 나머지는 멈춤
+      dlg = afDialogs(w, function (m) {                    // 나눠 등록만 «예», 나머지는 멈춤
+        if (/대표유통사별로 나뉘어 등록됩니다/.test(m)) return true;
+        /* ⚖️ 12-08 잡은 수량보다 많이 — 전부 «그대로 넘겨도 되는 상품»(넉넉·수량 웹에 없음)일 때만 «예». 아니면 «아니오» 하고 목록을 들고 나가 더 잡거나 재고 없음으로 */
+        if (/수량웹에서 잡은 수량보다 많이 넣는 발주가 있습니다/.test(m)) {
+          var ov = afOverParse(m);
+          res.over = ov;
+          return ov.length > 0 && ov.every(function (o) { return overOk && overOk[nk(o.item)]; });
+        }
+        return false;
+      });
       ['h1', 'h2', 'h3'].forEach(function (id) { var x = $w(id); if (x && !x.checked) { x.checked = true; x.dispatchEvent(new w.Event('change', { bubbles: true })); } });
       return afSleep(400);
     }).then(function () {
@@ -4237,7 +4256,8 @@
       if (dlg.alerts.length) throw new Error('F3 알림: ' + dlg.alerts.join(' / ').slice(0, 600));
       if (dlg.refused.length) throw new Error('F3 확인창(멈춤): ' + dlg.refused.join(' / ').slice(0, 600));
       if ($w('bIns').disabled || !/\[발주등록\]\(F4\)을 누를 수 있습니다/.test(t)) throw new Error('F3 통과 못 함: ' + t.slice(0, 600));
-      if (/수량을 잡지 않은|등록이 막히는|잡은 수량보다 많이/.test(t)) throw new Error('F3 수량 경고: ' + t.slice(0, 600));
+      if (/수량을 잡지 않은|등록이 막히는/.test(t)) throw new Error('F3 수량 경고: ' + t.slice(0, 600));
+      /* «잡은 수량보다 많이 넣는 줄»(수량 관리 안 하는 상품·마감 뒤)은 F4 를 눌러 그 확인창에서 상품 목록을 받는다 — 거기서 손본다(12-08) */
       if (mode !== '1') { res.f3only = true; return; }
       return (gate ? gate() : Promise.resolve()).then(function () {
       afSay('발주등록(F4)');
@@ -4247,7 +4267,12 @@
           '🚨 F4 등록을 누른 뒤 결과를 기다리던 중 — 등록됐을 수 있습니다! 발주 웹 [발주 조회]에서 확인, 오늘 탭 이동은 안 했고 당일 시트 그대로')
         .then(function () {
           var t2 = msgsTxt(); res.insert = t2;
-          if (dlg.refused.length) throw new Error('F4 확인창(멈춤): ' + dlg.refused[dlg.refused.length - 1].slice(0, 600));
+          var lastNo = dlg.refused.length ? dlg.refused[dlg.refused.length - 1] : '';
+          if (lastNo && /수량웹에서 잡은 수량보다 많이 넣는 발주가 있습니다/.test(lastNo) && res.over && res.over.length) {
+            if (dlg.refused.length > 1 || /발주 등록되었습니다/.test(t2)) throw new Error('F4 확인창(멈춤): ' + dlg.refused.join(' / ').slice(0, 600));
+            return;                                          // ⚖️ 등록 안 됨(«아니오») — res.over 들고 나가 손본다
+          }
+          if (dlg.refused.length) throw new Error('F4 확인창(멈춤): ' + lastNo.slice(0, 600));
           if (dlg.alerts.length) throw new Error('F4 알림: ' + dlg.alerts.join(' / ').slice(0, 600));
           if (!/발주 등록되었습니다|이미 등록된 건입니다/.test(t2)) throw new Error('F4 결과 확인 못 함: ' + t2.slice(0, 600));
           res.done = true;
@@ -4332,11 +4357,15 @@
         afSay('📦 지난 판 등록분 ' + (m.moved || 0) + '줄 오늘 탭으로' + (m.miss ? ' (당일에 없던 ' + m.miss + '줄은 이미 옮겨져 있던 것)' : ''));
       });
     })();
-    return pendP.then(noneP).then(function () { step = '대조'; return afQty(); }).then(function (q) {
-      n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
+    /* ⚖️ 12-08 F3 «잡은 수량보다 많이 넣는 줄» (홍팀장 「이게 뜨면 하나 더 잡고 넣으면 되잖아 — 아니면 대기·증량 넣고 재고 없음으로, 멈출 이유가 없다」)
+       F4 확인창에 뜬 상품마다: ① 넉넉·수량 웹에 없는 상품(발주 웹이 말하는 «수량 관리 안 하는 상품») → 그대로 등록
+       ② 열려 있고 잔여가 있으면 모자란 만큼 더 잡기 ③ 못 잡은 몫은 그 상품 줄을 재고 없음으로 내리고 다음 판 «재고 없음 다시 보기»를 당겨
+       (그 버튼이 대기·증량을 건다) → 당일을 다시 읽어 한 번 더 F3·F4. 두 번째에도 같은 경고면 그때 멈춘다. */
+    function regRound(tryN, overOk) {
       step = '당일 읽기';
-      return sheetPost('autorows', [], null, 60000);
-    }).then(function (j) {
+      return sheetPost('autorows', [], null, 60000).then(function (j) { return regGo(j, tryN, overOk || {}); });
+    }
+    function regGo(j, tryN, overOk) {
       var rows = (j && j.rows) || [];
       n.rows = rows.length;
       if (j && j.manual) { n.manual = j.manual; afSay('✋ 손으로 발주 웹에 보낸 ' + j.manual + '줄은 건너뜀(「오늘 시트로 이동」이 옮김)'); }
@@ -4348,8 +4377,17 @@
       return afGate('발주 웹 F3 (' + keys.length + '줄)', before + ' — 당일 ' + keys.length + '줄은 발주 웹에 안 넣었습니다').then(function () {
         return afWk(keys.join('\n'), mode, function () {
           return afGate('발주 웹 F4 (' + keys.length + '줄)', before + ' · F3 통과 — 등록(F4)은 안 했습니다, 당일 ' + keys.length + '줄 그대로');
-        });
+        }, overOk);
       }).then(function (w) {
+        if (w.over && !w.done) {                            // ⚖️ 잡은 수량보다 많이 — 등록 안 함, 고치고 한 번 더
+          if (tryN >= 1) throw new Error('F3 수량 경고가 손본 뒤에도 남음: ' + w.over.map(function (o) { return o.item + ' ' + o.excess + '개 초과'; }).join(', '));
+          step = '수량 더 잡기';
+          return afFixOver(w.over).then(function (fx) {
+            n.over = fx.msg;
+            afSay('⚖️ ' + fx.msg);
+            return regRound(tryN + 1, fx.ok);
+          });
+        }
         if (!w.done) return { f3only: true, w: w };
         /* 🔒 12-08 등록(F4) 끝 — 옮기기 전에 적어 둔다. 이 뒤에 끊기거나(새로고침·끄기) 옮기기가 실패해도 다음 판이 먼저 옮긴다(두 번 등록 방지) */
         try { localStorage.setItem(AF_PEND, JSON.stringify({ keys: keys, at: Date.now() })); } catch (e) {}
@@ -4366,10 +4404,14 @@
           return { w: w, m: m };
         });
       });
+    }
+    return pendP.then(noneP).then(function () { step = '대조'; return afQty(); }).then(function (q) {
+      n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
+      return regRound(0, null);
     }).then(function (r) {
       var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
-      msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
+      msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + (n.over ? '⚖️ ' + n.over + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
       afSay('✅ ' + msg);
       return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n });
     }, function (e) {
@@ -4379,6 +4421,7 @@
         afSay(sm);
         return afApi('autoflowlog', { stopped: 1, step: '중지', msg: sm, n: n }).catch(function () {});
       }
+      if (n.over) msg = '⚖️ ' + n.over + ' · ' + msg;
       afSay('⛔ ' + step + ' — ' + msg);
       return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n }).catch(function () {});
     }).then(function () {
@@ -4387,6 +4430,36 @@
       AF.busy = false; localStorage.removeItem('qtybAfLock'); localStorage.removeItem('qtybAfRunning');
       var dg = AF.dlg; AF.dlg = null; if (dg) setTimeout(function () { if (dg.alerts.length) afSay('알림창 ' + dg.alerts.length + '개 받음'); dg.restore(); }, 15000);
     });
+  }
+  /* ⚖️ 12-08 F4 확인창 «잡은 수량보다 많이 넣는 발주» 상품 손보기 — over = [{item, co, got, sent, add, excess}]
+     돌려주는 ok = 다음 F4 때 그대로 넘겨도 되는 상품(넉넉·수량 웹에 없음), msg = 한 일 한 줄 */
+  function afFixOver(over) {
+    var ok = {}, log = [], outs = [];
+    var ready = haveIdx() ? Promise.resolve() : scanAll();
+    return ready.then(function () {
+      return over.reduce(function (pr, o) {
+        return pr.then(function () {
+          var k = nk(o.item), row = IDX[k], ex = Math.max(1, o.excess || 1);
+          if (!row || row.free) { ok[k] = 1; log.push(o.item + ' ' + (row ? '넉넉' : '수량 웹에 없음') + ' → 그대로 등록'); return; }
+          return freshRow(row).then(function (f) {
+            var add = (f.open && !row.locked && !row.closed && row.co) ? Math.min(ex, f.left) : 0;
+            var p = add > 0 ? qpost({ do: 'set', tab: whTab(row), nkey: row.key, co: row.co, val: f.mine + add, name: row.name, how: 'pop' }) : Promise.resolve();
+            return p.then(function () {
+              if (add > 0) log.push(o.item + ' ' + add + '개 더 잡음(' + f.mine + '→' + (f.mine + add) + ')');
+              if (add < ex) { outs.push({ name: o.item, qty: ex - add }); log.push(o.item + ' ' + (ex - add) + '개 못 잡음 → 재고 없음으로'); }
+            });
+          }).catch(function (e) { outs.push({ name: o.item, qty: ex }); log.push(o.item + ' 읽기 실패(' + ((e && e.message) || e) + ') → 재고 없음으로'); });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      if (!outs.length) return;
+      return sheetPost('out', outs, null, 120000).then(function (r) {
+        if (!r || !r.ok) throw new Error('재고 없음으로 못 내림: ' + ((r && r.error) || '응답 없음'));
+        (r.miss || []).forEach(function (m) { log.push(m.name + ' 당일에서 못 찾음'); });
+        (r.errs || []).forEach(function (m) { log.push(m); });
+        try { localStorage.setItem('qtybAfNone', '0'); } catch (e) {}   // 다음 판 맨 앞 «재고 없음 다시 보기»가 대기·증량을 건다
+      });
+    }).then(function () { return { ok: ok, msg: '잡은 수량 초과 ' + over.length + '건: ' + log.join(' · ') }; });
   }
   function afTick() {
     if (AF.busy || !stockOn() || useMine() || !SHEET_ID || !afInHours()) return;
