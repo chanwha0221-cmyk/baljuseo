@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-08a';
+  var QTYB_VER = '2026-12-08b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -108,7 +108,15 @@
   /* 🙋 사람이 수량 웹을 쓰는 동안은 자동이 한 턴 쉰다 — 끄지 않아도 비키게 (12-04).
      자동 탭에서 나는 클릭은 자동이 스스로 누르는 것이라 세지 않는다. localStorage 라 같은 브라우저의 다른 탭에서도 보인다. */
   var HUMAN = 'qtybHumanAt', HUMAN_QUIET = 3 * 60000;
-  function humanTouch() { if (autoTab()) return; try { localStorage.setItem(HUMAN, String(Date.now())); } catch (e) {} }
+  /* 🙋 12-08 홍팀장 「충돌 날 거 같은데」 — 수량 웹 아무 클릭이 아니라 «자동과 같은 일을 하는 패널 버튼» 만 센다.
+     보기·손으로 잡기·대기는 자동의 잡기(직전에 다시 읽고 총량으로 맞춤)와 안 엉킨다. 겹치면 시트 줄이 두 번 옮겨지는 건 이 버튼들뿐. */
+  var HUMAN_BTNS = { 'qtyb-sheet': 1, 'qtyb-manual': 1, 'qtyb-none': 1, 'qtyb-run': 1, 'qtyb-send': 1, 'qtyb-upgo': 1, 'qtyb-actgo': 1, 'qtyb-backgo': 1 };
+  function humanTouch(ev) {
+    if (autoTab()) return;
+    var b = ev && ev.target && ev.target.closest ? ev.target.closest('button[id]') : null;
+    if (!b || !HUMAN_BTNS[b.id]) return;
+    try { localStorage.setItem(HUMAN, String(Date.now())); } catch (e) {}
+  }
   function humanAge() { try { return Date.now() - (+localStorage.getItem(HUMAN) || 0); } catch (e) { return 1e9; } }
   function afTabPaint() {
     var b = el('qtyb-aftab'), s = el('qtyb-aftabst');
@@ -123,7 +131,6 @@
   }
   try {
     document.addEventListener('click', humanTouch, true);
-    document.addEventListener('keydown', humanTouch, true);
   } catch (e) {}
   try {
     var mSet = /[#&]qtybsetup=([^&]*)/.exec(location.hash || '');
@@ -4378,19 +4385,22 @@
       /* 🙋 ② 사람이 수량 웹을 쓰는 동안은 한 턴 쉰다 (12-04 홍팀장 「중간에 수량 확인해야 하는데 그럴 때마다 끌 수도 없고」).
          qtybAfOn 은 여기서 쓰지 않는다 — 쉬는 사이에 «껐다 켬» 신호가 사라지면 켜도 안 도는 것처럼 보인다.
          이미 돌고 있는 판은 끊지 않는다(중간에 끊는 쪽이 더 위험하다) — 시작만 미룬다. */
+      /* ⚡ 껐다 켜면 바로 한 판 / ⏰ 마감(10·12·14·16시) 10분 전엔 무조건 한 판 (12-03 홍팀장).
+         서버가 켜는 순간·:50 에 취합(보내기)을 하고, 여기선 새 주문이 없어도 당일에 남은 줄까지 한 판 돈다.
+         ⏰ 16시(전체 마감)는 15:55 에 (12-08 홍팀장 「4시에 딱 걸쳐 하면 문제 — 3시 55분에 마감 발주」). */
+      var k = afKst(), hh = k.getUTCHours(), mm = k.getUTCMinutes();
+      var dlAt = hh === 15 ? 55 : 51;
+      var dlKey = ([9, 11, 13, 15].indexOf(hh) >= 0 && mm >= 50) ? k.toISOString().slice(0, 10) + '-' + hh : '';
+      var turnedOn = wasOn === '0';
+      var deadline = dlKey && localStorage.getItem('qtybAfDl') !== dlKey && mm >= dlAt;
+      /* 🙋 사람이 패널 버튼을 누른 지 3분 안이면 쉰다. 단 마감 판은 사람 작업이 끝나기만(마지막 버튼 1분) 기다리고 돈다 (12-08). */
       var hAge = humanAge();
-      if (hAge < HUMAN_QUIET) {
-        if (dot) dot.textContent = '🤖 사람 작업 중 — 자동은 쉬는 중 (' + Math.ceil((HUMAN_QUIET - hAge) / 1000) + '초 뒤 재개)';
+      if (hAge < HUMAN_QUIET && !(deadline && hAge >= 60000)) {
+        if (dot) dot.textContent = '🤖 사람 작업 중 — 자동은 쉬는 중 (' + Math.ceil(((deadline ? 60000 : HUMAN_QUIET) - hAge) / 1000) + '초 뒤 재개)';
         return;
       }
       localStorage.setItem('qtybAfOn', '1');
       var seen = localStorage.getItem('qtybAfSent') || '';
-      /* ⚡ 껐다 켜면 바로 한 판 / ⏰ 마감(10·12·14·16시) 10분 전엔 무조건 한 판 (12-03 홍팀장).
-         서버가 켜는 순간·:50 에 취합(보내기)을 하고, 여기선 새 주문이 없어도 당일에 남은 줄까지 한 판 돈다. */
-      var k = afKst(), hh = k.getUTCHours(), mm = k.getUTCMinutes();
-      var dlKey = ([9, 11, 13, 15].indexOf(hh) >= 0 && mm >= 50) ? k.toISOString().slice(0, 10) + '-' + hh : '';
-      var turnedOn = wasOn === '0';
-      var deadline = dlKey && localStorage.getItem('qtybAfDl') !== dlKey && mm >= 51;
       var cut = localStorage.getItem('qtybAfRunning');            // 지난 판이 페이지 이동으로 끊겼으면 다시
       /* ⛔ 막혀 있어도 멈추지 않는다 (12-03 홍팀장 「10분 뒤에는 어떻게 할라고」) — 10분마다 다시 시도,
          사람이 당일·발주 웹을 고치면 저절로 이어진다. 폰 알림은 서버가 같은 사유면 한 번만. */
