@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-09a';
+  var QTYB_VER = '2026-12-09b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -94,13 +94,34 @@
      sessionStorage = 탭 단위(새로고침엔 남고 탭을 닫으면 사라진다). 자동 탭은 살아 있다는 표시(qtybAutoBeat)를 남기고,
      다른 탭은 그걸 보고 «도는 탭이 없다» 를 알려 준다(조용히 멈추는 게 제일 위험하다). */
   var AUTOTAB = 'qtybAutoTab', BEAT = 'qtybAutoBeat', BEAT_OLD = 3 * 60000;
-  function autoTab() { try { return sessionStorage.getItem(AUTOTAB) === '1'; } catch (e) { return false; } }
+  /* 👑 자동 탭은 언제나 하나 (12-09 — 새 창을 자동 탭으로 둔 뒤 홍팀장이 다른 탭에서 [이 탭에서 돌리기]를 눌러 둘이 됨).
+        마지막으로 누른 탭이 주인(localStorage qtybAutoOwner = 그 탭 id), 주인이 아닌 자동 탭은 다음 확인 때 스스로 내려온다. */
+  var OWNER = 'qtybAutoOwner', TABID_K = 'qtybTabId';
+  function myTabId() {
+    try {
+      var id = sessionStorage.getItem(TABID_K);
+      if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); sessionStorage.setItem(TABID_K, id); }
+      return id;
+    } catch (e) { return ''; }
+  }
+  function autoTab() {
+    try {
+      if (sessionStorage.getItem(AUTOTAB) !== '1') return false;
+      var o = localStorage.getItem(OWNER);
+      if (!o) { localStorage.setItem(OWNER, myTabId()); return true; }      // 옛 코드로 지정된 탭 = 먼저 확인한 쪽이 주인
+      if (o !== myTabId()) { sessionStorage.removeItem(AUTOTAB); return false; }   // 다른 탭이 가져감 → 내려옴
+      return true;
+    } catch (e) { return false; }
+  }
   function afBeat() { if (!autoTab()) return; try { localStorage.setItem(BEAT, String(Date.now())); } catch (e) {} }
   function beatAge() { try { return Date.now() - (+localStorage.getItem(BEAT) || 0); } catch (e) { return 1e9; } }
   function setAutoTab(v) {
     try {
-      if (v) sessionStorage.setItem(AUTOTAB, '1');
-      else { sessionStorage.removeItem(AUTOTAB); try { localStorage.removeItem(BEAT); } catch (e2) {} }
+      if (v) { sessionStorage.setItem(AUTOTAB, '1'); localStorage.setItem(OWNER, myTabId()); }
+      else {
+        sessionStorage.removeItem(AUTOTAB);
+        try { if (localStorage.getItem(OWNER) === myTabId()) { localStorage.removeItem(OWNER); localStorage.removeItem(BEAT); } } catch (e2) {}
+      }
     } catch (e) {}
     afBeat();
     try { afTabPaint(); } catch (e) {}
@@ -4466,6 +4487,10 @@
     }).then(function () { return { ok: ok, msg: '잡은 수량 초과 ' + over.length + '건: ' + log.join(' · ') }; });
   }
   function afTick() {
+    /* 💓 업무 시간 밖(09:30 전 등)에도 «살아 있음» 은 찍는다 (12-09 — 아침에 판을 안 도니 표시가 끊겨
+          다른 탭마다 «도는 탭이 없습니다» 가 떴다). 버튼 글자도 같이 다시 그린다. */
+    afBeat();
+    try { afTabPaint(); } catch (e) {}
     if (AF.busy || !stockOn() || useMine() || !SHEET_ID || !afInHours()) return;
     afApi('autoflowget').then(function (s) {
       if (!s || !s.ok) return;
