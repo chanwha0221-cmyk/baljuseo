@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-08f';
+  var QTYB_VER = '2026-12-09a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -3312,7 +3312,10 @@
       var r = all[k];
       if (!r || !r.name) return;
       if (!r.courier && !r.hb && !r.shipRaw) return;
-      rows.push([r.name, r.courier || '', r.hb || 0, r.shipRaw || '']);
+      /* ✂️ 이름 뒤 배지(💰 이벤트가~12-11 · 품절 안 풀림 등)를 떼고 보낸다 (12-09 홍팀장 «생새우 합배 수량 왜 안 써 있냐» —
+            키가 «…1kg💰이벤트가~12-11» 로 들어가 카탈로그 상품과 안 맞았다) */
+      var nm = dropTail(String(r.name).replace(/\s*💰.*$/, ''));
+      rows.push([nm, r.courier || '', r.hb || 0, r.shipRaw || '']);
     });
     if (!rows.length) return Promise.resolve(false);
     return fetch(QTY_API, {
