@@ -4400,7 +4400,16 @@
       var keys = rows.map(function (r) { return r.k; });
       var before = '재고 없음 이동까지 끝(' + (n.out || 0) + '줄)';
       return afGate('발주 웹 F3 (' + keys.length + '줄)', before + ' — 당일 ' + keys.length + '줄은 발주 웹에 안 넣었습니다').then(function () {
-        return afWk(keys.join('\n'), mode, function () {
+        /* 🏝 12-10 홍팀장 «제주 주소는 주소 앞에 (제주) 넣고» — 발주 웹이 제주 주소를 F3 에서 막는다(1210 에스에이치리테일 애월읍 줄 하나로 37줄 정지).
+           발주 웹에 붙여넣는 글자만 바꾼다. keys(당일 줄 열쇠)는 그대로 둬야 오늘 탭 이동이 줄을 찾는다. 주소 = E:N 의 8번째 칸 */
+        var jeju = 0;
+        var tsv = keys.map(function (k) {
+          var c = k.split('\t');
+          if (c.length > 7 && /제주/.test(c[7]) && !/^\s*\(제주\)/.test(c[7])) { c[7] = '(제주) ' + c[7].trim(); jeju++; }
+          return c.join('\t');
+        }).join('\n');
+        if (jeju) afSay('🏝 제주 주소 ' + jeju + '줄 앞에 (제주) 붙임');
+        return afWk(tsv, mode, function () {
           return afGate('발주 웹 F4 (' + keys.length + '줄)', before + ' · F3 통과 — 등록(F4)은 안 했습니다, 당일 ' + keys.length + '줄 그대로');
         }, overOk);
       }).then(function (w) {
