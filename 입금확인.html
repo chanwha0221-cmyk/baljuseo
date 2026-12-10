@@ -1478,15 +1478,7 @@ function abFill(){
   /* 단, 그 «앞 입금»을 넣었을 때 미정산 날 앞쪽부터의 정산 합과 원 단위로 딱 맞으면 선입금이다 → 넣는다
      (2026-12-02 홍팀장 로드하우스 «47000원은 칠해도 되잖아» — 11/22 30,000 + 11/29 17,000 = 11/23 정산 47,000 인데 11/22 가 빠져 부분입금으로 칠함) */
   let deps = an ? an.deps : all.filter(d => d.dt.slice(0,10) > lastDone && (!firstUn || d.dt.slice(0,10) >= firstUn));
-  /* 🔴 칠한(회색) 날은 대조표에 다시 올리지 않는다 (2026-12-10 홍팀장 시엘리마켓 «20일까지 회색으로 다 맞춰져 있는데 왜 9~13일 208,800 미정산이냐»).
-     닻이 칠한 날 앞(11/14)에 잡히면 칠한 11/9~20 이 표에 다시 올라오고, 그 몫으로 받은 11/21 267,800 이 12/4 입금과 묶여
-     11/17~12/1 «딱 맞음»으로 잘못 짝지어졌다. 닻이 칠한 날 안쪽이면 닻을 버리고 «칠한 날 다음 미정산부터» 대조한다. */
-  let anUse = an;
-  if(an && firstUn && an.settles.some(s => s.date < firstUn && s.date <= lastDone)){
-    anUse = null;
-    deps = all.filter(d => d.dt.slice(0,10) > lastDone && d.dt.slice(0,10) >= firstUn);
-  }
-  if(!anUse && firstUn){
+  if(!an && firstUn){
     const pre = all.filter(d => d.dt.slice(0,10) > lastDone && d.dt.slice(0,10) < firstUn);
     if(pre.length){
       const sPre = new Set(); let a = 0; v.days.forEach(d => { a += d.amt; sPre.add(a); });
@@ -1495,12 +1487,12 @@ function abFill(){
       if(hit) deps = [...pre, ...deps];
     }
   }
-  const settles = anUse ? anUse.settles : v.days.map(d => ({date:dashD(d.date), amt:d.amt}));
-  AB.cur.deps = deps; AB.cur.anchor = anUse ? anUse.anchor : null;
+  const settles = an ? an.settles : v.days.map(d => ({date:dashD(d.date), amt:d.amt}));
+  AB.cur.deps = deps; AB.cur.anchor = an ? an.anchor : null;
   AB.cur.others = [...new Set(v.deps.filter(d => !abHit(d.name, c) && !AB.cur.guess[d.id]).map(d => d.name))];
   $('dep').value = deps.map(d => `${d.dt}\t${d.name}\t${won(d.amt)}`).join('\n');
   // 대조에 쓸 환불 = 시작점(닻 입금) 뒤에 지급된 것만. 그 앞 환불은 «지난 정산 돈 맞추기»(abLoose)가 쓴다
-  const refFrom = anUse && anUse.anchor.deps.length ? anUse.anchor.deps[anUse.anchor.deps.length-1].date : lastDone;
+  const refFrom = an && an.anchor.deps.length ? an.anchor.deps[an.anchor.deps.length-1].date : lastDone;
   $('ref').value = AB.cur.refs.filter(r => r.date > refFrom).map(r => `${r.date}\t${r.name}\t${won(r.amt)}`).join('\n');
   gridClear(); gridBuild(Math.max(ROWS, settles.length));
   settles.forEach((d, i) => { cell(i,0).value = d.date; cell(i,2).value = won(d.amt); });
