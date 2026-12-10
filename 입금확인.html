@@ -1220,7 +1220,15 @@ function invNote(c){
 // 입금자 이름 맞추기 — 업체명·채널명·사업자명·별칭 + 이 업체에 직접 넣은 입금자명(브라우저 저장)
 const abNorm = s => String(s||'').replace(/\(주\)|주식회사|㈜|\s/g, '').toLowerCase();
 const abAliasKey = id => 'ipg_alias_' + id;
-const abAliases = id => (localStorage.getItem(abAliasKey(id)) || '').split(',').map(s => s.trim()).filter(Boolean);
+/* 📌 홍팀장이 정한 별칭 — 브라우저 상관없이 항상 (2026-12-10). «지투지» = 지투지1130·지투지1204 처럼 지투지 뒤 날짜 붙은 입금 전부 지투지샵.
+   «=인베팜» = 이름 통째로 같을 때 인베스토어. 업체 id 로 묶는다 */
+const AB_FIXED_ALIAS = { 1846: ['=인베팜'] }, AB_FIXED_ALIAS_BY_NAME = { '지투지샵': ['지투지'] };
+const abAliases = id => {
+  const own = (localStorage.getItem(abAliasKey(id)) || '').split(',').map(s => s.trim()).filter(Boolean);
+  const c = (AB.list || []).find(x => x.id === id) || ((AB.all || []).find(x => x.id === id)) || (AB.cur && AB.cur.c.id === id ? AB.cur.c : null);
+  const byName = c ? (AB_FIXED_ALIAS_BY_NAME[c.name] || AB_FIXED_ALIAS_BY_NAME[c.ch] || []) : [];
+  return [...new Set([...own, ...(AB_FIXED_ALIAS[id] || []), ...byName])];
+};
 // ✔ 맞춤 처리한 지난 정산 차액(정산일|금액) — 이 브라우저에만
 const abAcks = id => { try{ return JSON.parse(localStorage.getItem('ipg_ack_' + id) || '[]'); }catch(e){ return []; } };
 function abAck(key){
