@@ -1943,7 +1943,10 @@ async function dunCheck(){
         } else if(rs.length && owed) ref.push({label:rangeLabel(b), amt:b.amt, dep:depTxt(b), diff:owed});
       });
       const net = segs.reduce((s, g) => s + g.owed, 0), fo = segs.find(g => g.owed > 0);
-      DUN.res[c.id] = {net, from: fo ? fo.first : '', segs, ref, honor:$('honor').value.trim(),
+      /* 칠하기만 하면 되는 돈 = 입금이 딱 맞아(차액 AB_TOL 이하) 칠할 것으로 잡힌 미정산 날 합 — 보드 미수에서 이걸 빼면 도구 계산과 같아야 정상
+         (2026-12-10 홍팀장 이로운물산 «그냥 칠하고 끝나면 되는 거 아니냐, 왜 못 칠한 업체에 들어가 있냐» — 12/8 9,500 = 12/8 입금 9,500 인데 «도구 0 ≠ 보드 9,500»으로 떴다) */
+      const ready = abReady().reduce((s, b) => s + b.rs.filter(r => un.has(r.date)).reduce((t, r) => t + r.amt, 0), 0);
+      DUN.res[c.id] = {net, ready, from: fo ? fo.first : '', segs, ref, honor:$('honor').value.trim(),
         unpainted:unpainted.map(d => ({date:d.date, name:d.name || '', amt:d.amt}))};
       if(keep){ AB.cur = keep; abFill(); } else { AB.cur = null; $('resPanel').style.display = 'none'; }
     }catch(e){ DUN.res[c.id] = {err:e.message}; }
@@ -1991,7 +1994,7 @@ function pzCompute(){
   list.forEach(c => {
     const R = DUN.res[c.id]; if(!R || R.err || skip['v' + c.id + '|' + c.unpaid + '|' + R.net]) return;
     const why = [];
-    if(R.net !== c.unpaid) why.push(`도구 계산 ${R.net < 0 ? '+' + won(-R.net) + ' 더' : won(R.net)} ≠ 보드 미수 ${won(c.unpaid)}`);
+    if(R.net !== c.unpaid - (R.ready || 0)) why.push(`도구 계산 ${R.net < 0 ? '+' + won(-R.net) + ' 더' : won(R.net)} ≠ 보드 미수 ${won(c.unpaid)}`);
     R.segs.filter(g => g.dep && g.owed).forEach(g => why.push(`${g.label || '정산 전'}: 정산 ${won(g.amt)} / 입금 ${g.dep} → ${g.owed > 0 ? won(g.owed) + ' 덜' : won(-g.owed) + ' 더'}`));
     if(why.length) B.push({c, R, why});
   });
