@@ -332,6 +332,26 @@
       if (!j.ok) throw new Error(j.why || '그룹웨어가 저장을 거절했습니다');
       return { ok: 1, note: j.note || '' };
     },
+    /* 🧩 부분입금 (2026-12-10 홍팀장 «7,500 덜이면 그것도 받는 걸로 해야지, 부분입금이 왜 없어») — 보드 [부분입금]과 같은 저장.
+       q = {id, date:YYYYMMDD, amt:받은 금액, dep_dt}. 면세 칸부터 채우고 넘치면 과세. 이미 나눠 입금이 있으면(need_ack) 저장 안 하고 알린다 */
+    partial: async function (q) {
+      var id = +q.id, date = String(q.date), amt = +q.amt, dd = String(q.dep_dt);
+      if (!/^\d{8}$/.test(date) || !/^\d{8}$/.test(dd) || !(amt > 0)) throw new Error('부분입금 값이 이상합니다');
+      var g = await api('/settlement-grid', { method: 'POST', body: JSON.stringify({ ids: [id], from: date, to: date, split: 1 }) });
+      var row = (g.rows || [])[0], cell = row && (row.cells || []).find(function (c) { return c[0] === date; });
+      if (!cell) throw new Error(date + ' 정산이 없습니다');
+      var mi = +cell[7] || 0, gw = +cell[8] || 0;
+      if (amt >= mi + gw) throw new Error('부분입금 금액이 그 날 정산(' + (mi + gw) + ') 이상입니다 — 그냥 칠하세요');
+      var parts = [], aIn = Math.min(amt, mi), aEx = amt - aIn;
+      if (aIn > 0) parts.push({ tax: 'in', amt: aIn });
+      if (aEx > 0) parts.push({ tax: 'ex', amt: aEx });
+      var last = null;
+      for (var i = 0; i < parts.length; i++) {
+        last = await api('/clients/' + id + '/settlement-calendar/partial', { method: 'POST', body: JSON.stringify({ dist: row.d, date: date, tax: parts[i].tax, amt: parts[i].amt, mode: 'set', dep_dt: dd }) });
+        if (last && last.need_ack) throw new Error(date + ' 에 이미 나눠 입금이 있습니다 — 보드에서 직접 확인');
+      }
+      return { date: date, dep: last && last.dep, unpaid: last && last.unpaid };
+    },
     apply: async function (q) {
       var id = +q.id, out = [];
       for (var i = 0; i < (q.items || []).length; i++) {
@@ -349,7 +369,7 @@
   window.addEventListener('message', async function (ev) {
     if (ev.origin !== TOOL || !ev.data || ev.data.ipgb !== 1) return;
     var d = ev.data, reply = function (m) { try { ev.source.postMessage(Object.assign({ ipgb: 2, rid: d.rid }, m), TOOL); } catch (e) {} };
-    if (d.cmd === 'ping') { reply({ pong: ok }); return; }
+    if (d.cmd === 'ping') { reply({ pong: ok, v: 2 }); return; }   // v = 다리 판 — 입금확인이 옛 다리면 보드 창을 새로 읽는다(2 = partial 생김 12-10)
     if (!ok) { reply({ err: '보드에 로그인해 주세요 (연결 창)' }); return; }
     if (!CMD[d.cmd] || (GW && !/^pay/.test(d.cmd))) { reply({ err: '모르는 부탁' }); return; }
     badge('작업 중…');
