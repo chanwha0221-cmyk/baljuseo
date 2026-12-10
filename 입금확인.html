@@ -100,7 +100,7 @@
 <div class="panel">
   <h1>🧩 못 칠한 것 <span class="hint">자동 색칠이 못 한 것만 — 건마다 [📋 클로드에게]로 복사해 대화창에 붙여넣고 같이 풀기</span></h1>
   <div class="row">
-    <button onclick="abConnect()">🔌 보드 연결 · 대조</button>
+    <button onclick="pzConnect()">🔌 보드 연결 · 대조</button>
     <span id="pzStat" class="hint"></span>
   </div>
   <div id="pzList"></div>
@@ -2041,6 +2041,15 @@ function pzDraw(){
     + `<h3 style="margin:16px 0 4px">🔴 칠하지 못한 업체 <span class="hint">${PZ.B.length}곳 · 도구 계산이 보드와 다르거나, 입금이 정산과 안 맞는 구간</span></h3>`
     + (b || '<div class="hint">없음 — 모든 업체가 보드와 맞습니다</div>')
     + (DUN.busy ? '<div class="hint" style="margin-top:8px">⏳ 아직 대조 중 — 끝나면 다시 그려집니다</div>' : '');
+}
+/* 🔌 못 칠한 것 탭에서 누르면 바로 «연결 중…»을 보이고, 대조 도는 동안 2초마다 진행을 다시 그린다
+   (2026-12-10 홍팀장 «못 칠한 것은 왜 보드연결 대조 버튼 안 눌리냐» — 눌렸는데 20초 동안 화면이 그대로라 안 눌린 것처럼 보였다) */
+async function pzConnect(){
+  $('pzStat').textContent = '🔌 보드 연결 · 미수 업체 불러오는 중…';
+  $('pzList').innerHTML = '<div class="hint" style="margin:8px 0">⏳ 불러오는 중 — 업체마다 대조가 끝나는 대로 여기 채워집니다 (20초쯤)</div>';
+  const tick = setInterval(() => { if(AB.list && AB.list.length) pzDraw(); }, 2000);
+  try{ await abConnect(); for(let i = 0; i < 120 && DUN.busy; i++) await new Promise(r => setTimeout(r, 1000)); }
+  finally{ clearInterval(tick); pzDraw(); }
 }
 function pzHide(k){ const s = pzSkip(); s[k] = dunToday(); localStorage.setItem('ipg_pz_skip', JSON.stringify(s)); pzDraw(); }
 function pzAlias(i){
