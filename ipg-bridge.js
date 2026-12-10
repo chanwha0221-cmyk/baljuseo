@@ -88,7 +88,8 @@
     /* 🧩 거래처 전체 이름(미수 없는 곳 포함) — 입금자 이름이 «아무 업체에도 안 걸리는지» 볼 때 (12-02 테미미·이로운물산 오탐) */
     names: async function () {
       var j = await api('/clients?size=0&sort=month_sales&direction=DESC');
-      return (j.items || []).map(function (c) { return { id: c.id, name: c.client_name, ch: c.channel_name, biz: c.business_name, alias: c.channel_alias }; });
+      /* contact(대표명)도 싣는다 — 다 칠한 업체 대표명으로 들어온 입금이 «이름 다른 입금»으로 남지 않게 (12-10 장동재 = 데일리프라임샵) */
+      return (j.items || []).map(function (c) { return { id: c.id, name: c.client_name, ch: c.channel_name, biz: c.business_name, alias: c.channel_alias, contact: c.contact_name }; });
     },
     vendor: async function (q) {
       var id = +q.id, now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1;
