@@ -707,6 +707,27 @@ function run(){
       blocks = blocks.filter(b => lone.indexOf(b) < 0);
     }
   }
+  /* ➕ 누적합으로 맞추기 (2026-12-10 홍팀장 «1,000원인데 800원 넣고, 200원 더 넣으라 해서 맞췄는데 그걸 못 찾냐 — 이거 하자고 만든 건데»).
+     구간을 한 건씩 짝짓고 끝내지 않고, 마지막으로 딱 맞은 지점부터 정산 누적합 = 입금 누적합이 되는 구간 끝이 나오면
+     그 사이 구간을 하나로 합쳐 «딱 맞음»으로 본다. 예) 시엘리 11/9~30 720,600 = 11/21 267,800 + 11/28 63,300 + 12/4 389,500 */
+  if(AB_FULL){
+    const depAmt = b => b.dep ? b.dep.amt : 0;
+    let st = 0, cs = 0, cd = 0;
+    for(let k = 0; k < blocks.length; k++){
+      const b = blocks[k];
+      if(b.open || b.ref || b.st === 'refund' || b.carry){ st = k + 1; cs = cd = 0; continue; }
+      cs += b.amt || 0; cd += depAmt(b);
+      if(cs !== cd) continue;
+      const grp = blocks.slice(st, k + 1);
+      if(grp.length > 1 && grp.some(x => x.st !== 'ok') && cs > 0){
+        const rs = grp.flatMap(x => x.rs || []), ps = grp.flatMap(x => x.dep ? (x.dep.parts || [x.dep]) : []);
+        const dep = ps.length > 1 ? {date:ps[ps.length-1].date, name:ps[0].name, amt:cd, parts:ps} : ps[0];
+        const m = {from: rs.length ? rs[0].date : '', to: rs.length ? rs[rs.length-1].date : '', n:rs.length, rs, amt:cs, dep, diff:0, st:'ok', cum:true};
+        blocks.splice(st, grp.length, m); k = st;
+      }
+      st = k + 1; cs = cd = 0;
+    }
+  }
   /* 🔴 칠한(회색) 날로만 된 구간은 «미정산»으로 띄우지 않는다 (2026-12-10 홍팀장 시엘리마켓 «20일까지 회색으로 정산 다 맞춰져 있는데
      왜 또 9~13일 208,800 미정산이냐»). 보드에서 이미 정리한 돈 — 차액은 paintedGap 에만 남겨 두고(자동 짝 찾기용) 표엔 «칠함». */
   if(AB_FULL && AB.cur && AB.cur.v){
