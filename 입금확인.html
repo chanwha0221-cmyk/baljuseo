@@ -1088,7 +1088,7 @@ $('honor').addEventListener('change', () => { if(CUR){ CUR.honor = $('honor').va
 /* ── 🔄 보드 연결 (리모컨 없이, 2026-11-17) ──
    외부유통 보드를 «ipgbridge» 창으로 열면 확장(마스터 수량대조 1.6.0+)이 ipg-bridge.js 를 꽂는다.
    그 창이 보드 로그인 + 그룹웨어 쿠키로 미정산·입금을 읽어 보내 주고, [✅ 진행] 때만 정산달력을 칠한다. */
-const BR_URL = 'https://service.masterc.co.kr/mastercco-ext/', BR_O = 'https://service.masterc.co.kr', BR_V = 2;
+const BR_URL = 'https://service.masterc.co.kr/mastercco-ext/', BR_O = 'https://service.masterc.co.kr', BR_V = 3;
 let BR = null, BR_OK = false, RID = 0;
 const WAIT = {}, AB = {list:[], cur:null, busy:false};
 window.addEventListener('message', ev => {

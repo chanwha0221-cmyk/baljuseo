@@ -107,7 +107,8 @@
             days.push({ date: d.date, amt: +d.unpaid_amt, tot: +d.total_amt }); acc += +d.unpaid_amt;
             /* 부분입금(adj_chk 'A')으로 받은 몫은 «칠한 정산»으로 따로 싣는다 (2026-12-02 동글지구·시엘리마켓 — 받은 몫을 몰라서
                그 입금이 «안 칠한 입금»으로 또 빠져 독촉 남은 돈이 보드보다 작게 나왔다). 도구가 닻 짝으로 쓴다 */
-            if (d.adj_chk === 'A' && +d.dep_amt > 0) hist.push({ date: d.date, amt: +d.dep_amt, p: 1 });
+            /* 12-10: 다리 [부분입금](partial)으로 넣은 날은 adj_chk 가 'A' 가 아니어도 dep_amt 가 있다 → 받은 몫이 있으면 다 싣는다 */
+            if (+d.dep_amt > 0 && +d.dep_amt < +d.total_amt) hist.push({ date: d.date, amt: +d.dep_amt, p: 1 });
           }
           else if (+d.total_amt) { done.push(d.date); hist.push({ date: d.date, amt: +d.total_amt }); }
         });
@@ -369,7 +370,7 @@
   window.addEventListener('message', async function (ev) {
     if (ev.origin !== TOOL || !ev.data || ev.data.ipgb !== 1) return;
     var d = ev.data, reply = function (m) { try { ev.source.postMessage(Object.assign({ ipgb: 2, rid: d.rid }, m), TOOL); } catch (e) {} };
-    if (d.cmd === 'ping') { reply({ pong: ok, v: 2 }); return; }   // v = 다리 판 — 입금확인이 옛 다리면 보드 창을 새로 읽는다(2 = partial 생김 12-10)
+    if (d.cmd === 'ping') { reply({ pong: ok, v: 3 }); return; }   // v = 다리 판 — 입금확인이 옛 다리면 보드 창을 새로 읽는다(2 = partial 생김 12-10)
     if (!ok) { reply({ err: '보드에 로그인해 주세요 (연결 창)' }); return; }
     if (!CMD[d.cmd] || (GW && !/^pay/.test(d.cmd))) { reply({ err: '모르는 부탁' }); return; }
     badge('작업 중…');
