@@ -780,7 +780,14 @@ function flowSplit(t){
     return {from: r.length ? r[0].date : (dep ? dep.date : ''), to: r.length ? r[r.length-1].date : '', n:r.length, rs:r, amt, dep, diff:amt - da, tail:true, flow:true};
   };
   const out = []; let i = 0;
-  deps.forEach(d => { const take = []; while(i < rs.length && rs[i].date < d.date) take.push(rs[i++]);
+  /* 입금 하나는 앞 정산부터 차례로, 입금액에 가장 가까워질 때까지만 먹는다 (2026-12-10 홍팀장 시엘리마켓 «12/4 389,500 은 20일 다음으로 맞추면
+     되잖아 — 7,500 덜 들어왔다고 하면 되지» — 예전엔 입금일 전 정산을 전부(11/23~12/3 866,500) 붙여 477,000 덜로 나왔다). 마지막 입금이 아니면 예전처럼 다 */
+  deps.forEach((d, di) => { const take = [];
+    const last = di === deps.length - 1;
+    while(i < rs.length && rs[i].date < d.date){
+      if(last && take.length){ const cur = take.reduce((s,x) => s+x.amt, 0); if(Math.abs(cur + rs[i].amt - d.amt) >= Math.abs(cur - d.amt)) break; }
+      take.push(rs[i++]);
+    }
     /* 같은 날 정산도 그 입금 몫으로 — 그래야 차액이 줄어들 때만 (2026-11-30 홍팀장 더본초 «30일은 116,000원인데 입금 전이 아니라 8만원 입금된 거잖아» —
        정선국은 그날 저녁에 그날 정산을 넣는다. 다음 날 아침에 전날 몫을 넣는 업체는 같은 날 정산을 끼우면 차액이 커지니 안 끼운다) */
     while(i < rs.length && rs[i].date === d.date){
