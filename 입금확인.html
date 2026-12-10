@@ -1975,6 +1975,8 @@ function pzCompute(){
   if(everyone) all.forEach(d => {
     const day = d.dt.slice(0, 10);
     if(day < from || skip['d' + d.id] || !(d.amt > 0) || mine.has(d.id)) return;
+    /* 그룹웨어 메모에 «○○ 정산금 입금»이 달린 입금 = 이미 칠한 정산 몫 → 못 칠한 것 아님 (12-10 홍팀장 장동재 «자동 색칠이 되어 있잖아») */
+    if(/정산금\s*입금/.test(d.memo || '')) return;
     if(everyone.some(c => abHit(d.name, c))) return;   // 이름이 어느 업체에 걸리면 «이름 다른 입금» 아님
     const cands = [];
     list.forEach(c => {
