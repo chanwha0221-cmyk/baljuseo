@@ -698,6 +698,16 @@ function run(){
       blocks = blocks.filter(b => lone.indexOf(b) < 0);
     }
   }
+  /* 🔴 칠한(회색) 날로만 된 구간은 «미정산»으로 띄우지 않는다 (2026-12-10 홍팀장 시엘리마켓 «20일까지 회색으로 정산 다 맞춰져 있는데
+     왜 또 9~13일 208,800 미정산이냐»). 보드에서 이미 정리한 돈 — 차액은 paintedGap 에만 남겨 두고(자동 짝 찾기용) 표엔 «칠함». */
+  if(AB_FULL && AB.cur && AB.cur.v){
+    const un = new Set(AB.cur.v.days.map(d => dashD(d.date)));
+    blocks.forEach(b => {
+      if(b.open || !(b.rs && b.rs.length) || b.rs.some(r => un.has(r.date))) return;
+      if(!['tail','short','missing','unpaid','over'].includes(b.st) || !b.diff) return;
+      b.paintedGap = b.diff; b.diff = 0; b.st = 'painted'; b.tail = false;
+    });
+  }
   // 누적 미정산 — 구간마다 «이번 ±» 다음에 «여기까지 누적»을 붙인다(마지막 누적 = 최종 미정산)
   { const ts = blocks.filter(b => b.tail); let cum = 0; ts.forEach(b => { cum += b.diff; b.cum = ts.length > 1 ? cum : null; }); }
   const skipDeps = [...used.slice(0, d0), ...B.skipDeps];
@@ -795,7 +805,7 @@ function startHere(i){
 }
 function startAuto(){ delete $('startSel').dataset.pick; delete $('depSel').dataset.pick; PICK = {d:[], s:[]}; run(); }
 
-const ST_TXT = {ok:'일치', short:'덜 들어옴', over:'더 들어옴', unpaid:'미입금', missing:'입금 내역 없음', nomatch:'맞는 정산 없음', refunded:'환불로 정리', refund:'환불', tail:'미정산', open:'시작 차액'};
+const ST_TXT = {ok:'일치', short:'덜 들어옴', over:'더 들어옴', unpaid:'미입금', missing:'입금 내역 없음', nomatch:'맞는 정산 없음', refunded:'환불로 정리', refund:'환불', tail:'미정산', open:'시작 차액', painted:'칠함(보드 정리)'};
 const ST_ICON = {ok:'✅', short:'🟡', over:'🔵', unpaid:'❌', missing:'❌', nomatch:'🔵', refunded:'↩', refund:'↩', tail:'❌', open:'↘'};
 // 미정산 덩어리에 끌고 온 시작 차액 — 음수 = 앞에서 더 들어온 돈(빼 줌), 양수 = 앞에서 덜 들어온 돈(더함)
 const carryTxt = b => b.carry < 0 ? '앞서 더 들어온 ' + won(-b.carry) + '원 뺌' : '앞서 덜 들어온 ' + won(b.carry) + '원 더함';
@@ -1510,8 +1520,9 @@ function abFill(){
   if(!AB.cur._autoDone && CUR){
     AB.cur._autoDone = true;
     const un = new Set(v.days.map(d => dashD(d.date))), auto = {};
-    const short = CUR.blocks.filter(b => (b.rs || []).length && !b.rs.some(r => un.has(r.date)) && b.dep && ((b.diff || 0) - (b.carry || 0)) > 0)
-      .map(b => ({label:rangeLabel(b), amt:(b.diff || 0) - (b.carry || 0)}));
+    const gap = b => (b.paintedGap != null ? b.paintedGap : (b.diff || 0)) - (b.carry || 0);
+    const short = CUR.blocks.filter(b => (b.rs || []).length && !b.rs.some(r => un.has(r.date)) && b.dep && gap(b) > 0)
+      .map(b => ({label:rangeLabel(b), amt:gap(b)}));
     CUR.blocks.forEach(b => {
       if(!b.dep || (b.dep.parts && b.dep.parts.length > 1) || !(b.rs || []).some(r => un.has(r.date))) return;
       const i = short.findIndex(s => s.amt === b.dep.amt); if(i < 0) return;
