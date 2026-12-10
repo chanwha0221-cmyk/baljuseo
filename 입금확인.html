@@ -626,7 +626,16 @@ function run(){
   /* ⚓ 시작점 짝은 표에서도 그대로 묶는다 (2026-12-02 홍팀장 동글지구 입금 요청 «이게 맞냐» — 부분입금 날(11/27)은 받은 몫·남은 몫이
      같은 날짜라 표에서 한 줄로 더해져, 시작점 입금 4,208,300 이 ±10% 근사로 붙고 12/1 36,600 은 «더 들어옴»이 됐다 → 미입금이 1,155,200 으로 줄어 나감) */
   const an = AB_FULL && AB.cur && AB.cur.anchor;
-  const links = an ? LINKS.concat([{d: an.deps.map(x => dkey(x)), s: sIn.filter(s => s.date >= an.from && s.date <= an.to).map(s => s.date)}]) : LINKS;
+  let links = an ? LINKS.concat([{d: an.deps.map(x => dkey(x)), s: sIn.filter(s => s.date >= an.from && s.date <= an.to).map(s => s.date)}]) : LINKS;
+  /* 🔴 칠한 날까지는 칠한 날끼리, 미정산은 첫 미정산 날부터 따로 (2026-12-10 홍팀장 시엘리마켓 «20일까지 금액 맞췄잖아 그럼 위에껀 건드릴 필요 없고
+     12월 4일 389,500 은 20일 다음으로 맞추면 되잖아»). 첫 미정산 날 앞의 칠한 정산 ↔ 그 앞 입금을 한 묶음으로 묶어,
+     칠한 날 몫 입금(11/21 267,800)이 뒤 미정산 입금(12/4)과 섞여 엉뚱한 구간과 짝지어지지 않게 한다. 선입금(첫 미정산 날 몫)은 빼고 */
+  if(AB_FULL && AB.cur && AB.cur.v && AB.cur.v.days.length){
+    const fu = dashD(AB.cur.v.days[0].date), ak = new Set(an ? an.deps.map(x => dkey(x)) : []), pk = AB.cur.preKeys || new Set();
+    const sA = sIn.filter(s => s.date < fu && (!an || s.date > an.to)).map(s => s.date);
+    const dA = inDeps0.filter(d => d.date < fu && !ak.has(dkey(d)) && !pk.has(dkey(d)) && !LINKS.some(L => L.d.includes(dkey(d)))).map(d => dkey(d));
+    if(sA.length && dA.length && !LINKS.some(L => L.s.some(x => sA.includes(x)))) links = links.concat([{d: dA, s: sA}]);
+  }
   const m = matchAll(sIn, inDeps0, refs, links);
   const B = buildBlocks(sIn, inDeps0, m, refs);
   // 시작점 짝 줄은 뒤 덩어리(tailMerge·flowSplit)에 섞지 않는다 — 섞이면 입금 한 건씩 다시 쪼개져 위 사고가 그대로 난다
@@ -1451,6 +1460,7 @@ function abFill(){
   const {c, v} = AB.cur;
   /* ✔ 칠한 정산 몫 — 손 표시 + 자동(칠한 구간 덜 받은 금액과 딱 같은 입금) 은 대조에서 뺀다 */
   const pdOut = d => pdGet(c.id, d) || (AB.cur.auto || {})[d.id];
+  AB.cur.preKeys = null;
   $('rawOut').innerHTML = ''; rgStat('');   // 업체 바뀌면 원본 보기 비움
   /* 💡 이름은 달라도 이미 칠한 정산 연속 합과 딱 같은 입금은 대조에 넣는다 (2026-11-30 홍팀장 썬푸드마켓 «여기도 강훈으로 입금한 건 빼야지» —
      11/12~20 은 «강훈» 1,411,200 으로 받아 칠해 놨는데 대조표가 11/12 부터 미정산 2,573,200 으로 잡았다) */
@@ -1494,7 +1504,7 @@ function abFill(){
       const sPre = new Set(); let a = 0; v.days.forEach(d => { a += d.amt; sPre.add(a); });
       let b = pre.reduce((s, d) => s + d.amt, 0), hit = sPre.has(b);
       for(let i = 0; !hit && i < deps.length; i++){ b += deps[i].amt; hit = sPre.has(b); }
-      if(hit) deps = [...pre, ...deps];
+      if(hit){ deps = [...pre, ...deps]; AB.cur.preKeys = new Set(pre.map(d => d.dt.slice(0,10) + '|' + d.amt)); }
     }
   }
   const settles = an ? an.settles : v.days.map(d => ({date:dashD(d.date), amt:d.amt}));
