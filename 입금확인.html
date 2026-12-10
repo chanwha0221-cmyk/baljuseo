@@ -1114,6 +1114,11 @@ async function brOpen(){
        '' 로 열면 같은 이름 창을 그대로 돌려받는다(없으면 빈 창) → 주소를 다시 넣어 새로 읽힌다(다리도 최신으로). */
     BR = window.open('', 'ipgbridge', 'width=1000,height=760');
     if(!BR){ abStat('팝업이 막혔습니다 — 주소창 오른쪽에서 팝업 허용 후 다시', 1); return false; }
+    /* 🔌 이미 연결된 보드 창이면 다시 읽지 않고 그대로 쓴다 (2026-12-10 홍팀장 «뭐 하나 수정할 때마다 보드연결 다시 해야 되냐»).
+       입금확인 화면을 새로고침해도 보드 창은 살아 있다 → 먼저 물어보고, 대답하면 바로 연결. 대답 없을 때만 보드 주소를 다시 넣는다. */
+    let alive = false;
+    try{ const d = await brSend('ping', {}, 1500); alive = !!d.pong; }catch(e){}
+    if(alive){ BR_OK = true; return true; }
     try{ BR.location.href = BR_URL; }catch(e){ BR = window.open(BR_URL, 'ipgbridge', 'width=1000,height=760'); }
     // 이미 열린 보드 창이 있으면 window.open 이 그 창을 다시 읽는다 — 다시 읽기 전 옛 다리가 pong 하고 사라지는 걸 피하려 잠깐 기다림(26-11-17 실측: 목록 부탁이 사라져 «불러오는 중» 멈춤)
     await new Promise(r => setTimeout(r, 3000));
