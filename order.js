@@ -42,6 +42,10 @@ const HEADS  = ['업체명','상품명','수량','받는분 성함','받는분 �
 
 let ROWS = [];        // {biz,name,qty,rcv,addr,tel,msg}
 let OPEN = -1;        // 후보 목록을 펼친 행 index
+/* 📦 합포장은 묻고 묶는다 (2026-12-11 홍팀장 「합포장 할 거냐 물어보는 것도 없고 왜 니 맘대로 합포장 하냐 — 전 업체 묻게 바꿔」,
+   대상수산 O261211-050 최병윤 홍합+생굴). 기본 = 줄마다 따로. [발주 넣기] 때 같은 분·같은 창고 여러 줄이면 confirm 으로 묻고,
+   [확인]일 때만 이 값을 잠깐 true 로 두고 buildOut 을 다시 돌린다. */
+let HAP_YES = false;
 
 /* 👥 대신 발주 (마스터 전용, 홍팀장 2026-08-21)
    "아직도 카톡이나 엑셀 파일로 발주 주는 업체들이 있다. 파일 바로 넣어서 발주하고,
@@ -801,7 +805,7 @@ function orderer(){
 function buildOut(){
   // 대신 발주(마스터)면 발주서에 박히는 주문처는 **고른 업체**다 — 마스터 계정이 아니라.
   const me = orderer();
-  const groups = new Map();
+  let groups = new Map();
   const notes = [];
   ROWS.forEach((r, i) => {
     const c = checkRow(r);
@@ -820,10 +824,30 @@ function buildOut(){
        합포장 한도·합포장 불가 판정은 괄호 없는 정식 이름(base)으로 봐야 한다 — 괄호가 붙으면 못 찾는다. */
     // 🦴 민장 민물장어는 (뼈,머리 포함)을 골랐으면 그 괄호도 달고 나간다 — 합포장·한도는 여전히 정식 이름(base)으로
     // ✂️ 소분 상품은 (소분 요청)을 눌렀으면 그 괄호도 — 소분 상품이 아니면 뗀다(checkRow 가 알린다), 총 8kg 넘으면 빼고 대봉(11-23)
-    g.items.push({name:withSobun(withBone(withAge(c.p.name, needAge(c.p.name) ? ageOf(r.name) : ''), canBone(c.p.name) && hasBone(r.name)), needSobun(c.p.name) && hasSobun(r.name) && sobunOk(c.p.name, c.qty)), base:c.p.name, qty:c.qty, lim:hapLimit(c.p.name), free:isFreeShip(c.p)});
+    g.items.push({name:withSobun(withBone(withAge(c.p.name, needAge(c.p.name) ? ageOf(r.name) : ''), canBone(c.p.name) && hasBone(r.name)), needSobun(c.p.name) && hasSobun(r.name) && sobunOk(c.p.name, c.qty)), base:c.p.name, qty:c.qty, lim:hapLimit(c.p.name), free:isFreeShip(c.p), ri:i, msg:S(r.msg)});
     if(S(r.msg) && !g.msg) g.msg = S(r.msg);
-    else if(S(r.msg) && g.msg && g.msg !== S(r.msg)) notes.push((i+1) + '번 행: 같은 배송지에 배송메시지가 둘이라 첫 번째 것만 넣었습니다.');
+    else if(HAP_YES && S(r.msg) && g.msg && g.msg !== S(r.msg)) notes.push((i+1) + '번 행: 같은 배송지에 배송메시지가 둘이라 첫 번째 것만 넣었습니다.');
   });
+
+  /* 📦 합포장 후보 = 서로 다른 줄 2개 이상이 같은 집(받는분·주소·연락처·창고)으로 가는 묶음.
+     묻기 전(HAP_YES=false)엔 줄마다 따로 나간다 — 묶는 건 [발주 넣기]에서 «합포장할까요?»에 [확인]했을 때만. */
+  const hap = [];
+  groups.forEach(g => {
+    const rs = new Set(g.items.map(it => it.ri));
+    if(rs.size > 1) hap.push({rcv:S(g.rcv), lines:g.items.map(it => itemText(it.name, it.qty))});
+  });
+  if(!HAP_YES && hap.length){
+    const g2 = new Map();
+    groups.forEach((g, key) => {
+      if(new Set(g.items.map(it => it.ri)).size <= 1){ g2.set(key, g); return; }
+      g.items.forEach(it => {
+        const k = key + '#' + it.ri;
+        if(!g2.has(k)) g2.set(k, Object.assign({}, g, {msg:it.msg || '', items:[]}));
+        g2.get(k).items.push(it);
+      });
+    });
+    groups = g2;
+  }
 
   // 합포장 후보인데 주소 표기만 달라 못 합친 경우를 잡아 알려준다(업체가 표기를 통일하게)
   const seen = new Map();
@@ -918,7 +942,7 @@ function buildOut(){
       split.push({name:it.name, qty:it.qty, cap:it.cap, chunks:chunks.slice(), rcv:S(g.rcv)});
     });
   });
-  return {nine, ten, notes, warn, merged, split};
+  return {nine, ten, notes, warn, merged, split, hap};
 }
 const tsv = rows => rows.map(r => r.join('\t')).join('\n');
 
@@ -1448,7 +1472,7 @@ function view(){
     +   '<div class="ordtip">🔎 상품명은 <b>카탈로그에 있는 이름 그대로</b>여야 합니다.'
     +      '<span>헷갈리시면 카탈로그에서 <b>[+ 발주담기]</b>를 누르시면 정확한 이름이 그대로 들어갑니다.</span></div>'
     +   '<div class="ordtip">📦 같은 분께 가는 여러 상품은 <b>줄을 나눠</b> 적어주세요.'
-    +      '<span>같은 주소 · 같은 창고 상품이면 저희가 <b>합포장으로 묶어드립니다</b>.</span></div>'
+    +      '<span>같은 주소 · 같은 창고 상품이면 발주 넣을 때 <b>합포장할지 여쭙니다</b>.</span></div>'
     /* 📂 파일 안내 (홍팀장 2026-09-01 나행상회).
        예전엔 업체한테 "칸 순서를 우리 양식으로 맞춰 오라"고 했다. 그래서 쇼핑몰에서 내려받은
        15칸짜리 파일을 그대로 올리면 칸이 통째로 밀려(상품명 자리에 주소, 받는분 자리에 상품명)
@@ -1784,7 +1808,8 @@ function paintOut(ok, bad){
   const o = buildOut();
   let h = '<h3>발주서 미리보기 (우리 양식으로 변환됨)</h3>';
   // ⚠️ 창고명 칸을 왜 비우는지는 우리 사정이다 — 업체 화면에 쓰지 않는다 (사장님 2026-08-20)
-  h += '<div class="hint">같은 주소·같은 창고 상품은 <b>합포장으로 묶었습니다</b>.</div>';
+  // 📦 합포장은 묻고 묶는다(2026-12-11) — 미리보기는 줄마다 따로 나간 모양
+  if(o.hap && o.hap.length) h += '<div class="hint">📦 같은 분께 같은 창고 상품이 <b>' + o.hap.length + '곳</b> 있습니다 — <b>발주 넣을 때 합포장할지 여쭙니다.</b> (아래는 따로 보내는 모양)</div>';
   if(o.notes.length) h += '<div class="ordnote" style="margin-top:8px">' + o.notes.map(esc).join('<br>') + '</div>';
   if(o.warn.length)  h += '<div class="ordnote" style="margin-top:8px">' + o.warn.map(esc).join('<br>') + '</div>';
   /* 📦 합쳐진 상품을 **그 자리에서 나눌 수 있게** (홍팀장 2026-08-28
@@ -1861,8 +1886,18 @@ function paintOut(ok, bad){
 /* 브라우저는 '무엇을 몇 개, 누구에게'까지만 보낸다.
    정산업체명·주문처 정보는 웹앱이 계정에서 채운다 — 업체가 보낸 값을 그대로 믿지 않기 위해서다. */
 async function submit(){
-  const box = document.getElementById('ordoutbox'), o = box && box.__out;
+  const box = document.getElementById('ordoutbox');
+  let o = box && box.__out;
   if(!o) return;
+  /* 📦 합포장 묻기 (2026-12-11 홍팀장 «전 업체 묻게 바꿔») — [확인]=한 상자로 묶기 / [취소]=따로따로 보내기(발주는 계속). */
+  if(o.hap && o.hap.length){
+    const yes = confirm('📦 같은 분께 같은 창고 상품을 여러 줄 넣으셨습니다.\n\n'
+      + o.hap.map(h => '· ' + (h.rcv || '받는분') + ' 님: ' + h.lines.join(' + ')).join('\n')
+      + '\n\n한 상자로 합포장할까요?\n\n[확인] = 합포장 (송장 하나)\n[취소] = 따로따로 보내기 (송장 각각)');
+    HAP_YES = !!yes;                               // 두 번째 [발주 넣기]에도 답대로 다시 만든다(앞 답이 남지 않게)
+    try{ o = buildOut(); } finally { HAP_YES = false; }
+    box.__out = o;
+  }
   const sb = document.getElementById('ord_submit'), msg = document.getElementById('ord_smsg');
   const items = [];
   /* ☎ 2026-09-17 홍팀장 — "변환은 잘 하는데 발주 시트로 들어올 때 저걸 그냥 티알에스큐 번호로 또 바꾸네".
