@@ -609,7 +609,6 @@
      ⚠️ costBase(등록일시 최신값)와 다른 값이다. 아무 상품도 안 바뀐 날엔 등록일시가 안 올라가서
         "며칠 전 자료"처럼 보이기 때문에, 낡음 판정은 반드시 이 값으로 한다. (2026-08-24) */
   var costSheetAt = "";
-  var COST_TOOL_URL = "../원가업데이트.html";
   var costMap = {};       // 상품명 → 실제 원가 (전체상품원가 탭, 필요하면 원가택배비 포함)
   var costShipMap = {};   // 그중 원가에 더해 넣은 배송비 (표시용)
   var COST_SHEET_URL = "https://docs.google.com/spreadsheets/d/" +
@@ -651,13 +650,11 @@
           (costBase ? '<br><span class="ct-sub">원가표(전체상품원가) 기준일 <b>' + esc(costBase) + '</b></span>' : '') +
         '</div>' +
         '<div class="ct-btns">' +
-          '<a class="btn-open" href="' + COST_TOOL_URL + '" target="_blank" rel="noopener">📥 원가 업데이트 ↗</a>' +
           '<a class="btn-open" href="' + esc(COST_SHEET_URL) + '" target="_blank" rel="noopener">📗 원가 시트 열기 ↗</a>' +
           '<button class="btn-addsave" id="btn-cost-pull">지금 원가 가져오기</button>' +
         '</div>' +
       '</div>' +
-      '<div class="sp-note" style="margin:10px 0;">순서는 <b>①리모컨에서 [엑셀 내보내기] → ②<a href="' + COST_TOOL_URL + '" target="_blank" rel="noopener">📥 원가 업데이트</a>에 파일 끌어다 놓기 → ③여기서 [지금 원가 가져오기]</b>. ' +
-      '(엑셀을 열어 복사·붙여넣기 하던 건 이제 안 해도 됩니다.)<br>상품을 새로 넣을 땐 <b>안 눌러도 됩니다</b> — 상품명을 고르면 원가가 같이 들어옵니다.</div>';
+      '<div class="sp-note" style="margin:10px 0;">원가표가 낡았으면 <b>[지금 원가 가져오기]</b>로 다시 받으세요.<br>상품을 새로 넣을 땐 <b>안 눌러도 됩니다</b> — 상품명을 고르면 원가가 같이 들어옵니다.</div>';
 
     var body;
     if (costResult === "loading") body = '<div class="st-empty">전체상품원가에서 가져오는 중…</div>';
@@ -772,11 +769,11 @@
     var f = costFreshness();
     if (!f.known) {
       return '<div class="costline" style="background:#fff4f4;color:#a02020;">🧾 원가표를 한 번도 갱신한 적이 없습니다 — ' +
-        '<a href="' + COST_TOOL_URL + '" target="_blank" rel="noopener"><b>📥 원가 업데이트</b></a> 먼저 하고 제안하세요.</div>';
+        '<b>원가표</b>부터 확인하고 제안하세요.</div>';
     }
     if (f.stale) {
       return '<div class="costline" style="background:#fff4f4;color:#a02020;">⚠️ 원가표가 <b>' + (f.days === 1 ? '어제' : f.days + '일 전') + '</b> 자료입니다 (' + esc(f.when) + ') — ' +
-        '제안 단가 내보내기 전에 <a href="' + COST_TOOL_URL + '" target="_blank" rel="noopener"><b>📥 원가 업데이트</b></a>부터 하세요.' +
+        '제안 단가 내보내기 전에 <b>원가표</b>부터 확인하세요.' +
         (costPulledAt ? '<span class="cl-none"> · 이 제안서로 원가 가져온 건 ' + esc(costPulledAt) + '</span>' : '') + '</div>';
     }
     return '<div class="costline" style="background:#f0f9f3;color:#1d6b40;">✅ 원가표 <b>오늘</b> 갱신됨 (' + esc(f.when) + ')' +
