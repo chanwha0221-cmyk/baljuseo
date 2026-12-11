@@ -842,7 +842,7 @@ function buildOut(){
       if(new Set(g.items.map(it => it.ri)).size <= 1){ g2.set(key, g); return; }
       g.items.forEach(it => {
         const k = key + '#' + it.ri;
-        if(!g2.has(k)) g2.set(k, Object.assign({}, g, {msg:it.msg || '', items:[]}));
+        if(!g2.has(k)) g2.set(k, Object.assign({}, g, {msg:it.msg || '', items:[], _split:true}));
         g2.get(k).items.push(it);
       });
     });
@@ -850,8 +850,10 @@ function buildOut(){
   }
 
   // 합포장 후보인데 주소 표기만 달라 못 합친 경우를 잡아 알려준다(업체가 표기를 통일하게)
+  // ⚠️ 위에서 «묻기 전이라 따로» 나눈 묶음(_split)은 주소가 같으니 세지 않는다
   const seen = new Map();
   groups.forEach(g => {
+    if(g._split) return;
     const soft = (S(g.rcv) + '|' + D(g.tel) + '|' + g.wh);
     if(!seen.has(soft)) seen.set(soft, []);
     seen.get(soft).push(g.addr);
