@@ -24,12 +24,14 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-10a';
+  var QTYB_VER = '2026-12-11a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
   var RUN_DONE = null;   // { at, ok, skip, bad }
   var SEND_DONE = null;  // { at, lines, units, miss, errs } — 🚫 재고 없음으로 이동 결과
+  /* 🧾 12-11 마지막 대조 판정(자동이 멈출 때 «어느 상품이 왜» 를 남기려고) · 🌙 밤 판 표시·기준 날짜 덮기 */
+  var LAST_HITS = [], AF_NIGHT = false, AF_DAYTAB = '';
   try {
     var oldPanel = document.getElementById('qtyb-panel'); if (oldPanel) oldPanel.remove();
     var oldCss = document.getElementById('qtyb-css'); if (oldCss) oldCss.remove();
@@ -401,6 +403,7 @@
   }
   /* 기준 날짜 — 칸에 적힌 값이 있으면 그것, 없으면 오늘. 칸은 사람이 고칠 수 있다. */
   function dayTab() {
+    if (AF_DAYTAB) return AF_DAYTAB;          // 🌙 자동 밤 판 = 다음 영업일 탭(그 판 동안만)
     var e = document.getElementById('qtyb-day');
     var v = e ? String(e.value || '').replace(/[^0-9]/g, '') : '';
     return (v.length === 4) ? v : todayTab();
@@ -1736,7 +1739,8 @@
           .then(function () { return r; });
       }).then(function (r) {
         var need = r[0], done = r[1];
-        DONE_OK = !!done; DONE_TAB = day; DONE_LINES = done ? done.lines : 0;
+        /* 🌙 밤 판: 다음 영업일 탭이 아직 없으면 «그날 나간 것 0» 이 맞다 — 수량 웹 «사용» 칸으로 메우면 밤에 잡은 몫을 또 잡는다 */
+        DONE_OK = !!done || AF_NIGHT; DONE_TAB = day; DONE_LINES = done ? done.lines : 0;
         done = done || { map: {}, lines: 0, tab: day };
         DONE_MAP = {};
         Object.keys(done.map).forEach(function (k) { DONE_MAP[k] = done.map[k].qty; });
@@ -3553,6 +3557,7 @@
       if (!prev) { fpSave(now); return; }                  // 처음 = 기준선만
       var moved = Object.keys(now).filter(function (k) { return prev[k] !== now[k]; });
       if (!moved.length) return;
+      window.__QTYB_STOCKMOVE = Date.now();               // 🌙 밤 판 트리거 — 수량이 열리거나 바뀜
       var names = moved.slice(0, 3).map(function (k) { return String(all[k].name).replace(/\s*(품절|안\s*풀림|🔒?수량최신화 전)\s*/g, ' ').trim(); });
       return stockPush(true, null, all).then(function (ok) {
         var sEl = el('qtyb-stock');
@@ -3630,6 +3635,7 @@
         hits.push(j);
       });
       if (noneWarn) notes.push(noneWarn);
+      LAST_HITS = hits;
       draw(hits, miss, parsed.bad, notes);
     });
   }
@@ -4128,9 +4134,32 @@
   }
   function afSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function afKst() { return new Date(Date.now() + 9 * 3600000); }
-  function afInHours() {
+  /* 🌙 12-11 홍팀장 «시간 제한 두지 말고 들어온 발주 감시해 · 4시 이후 주문은 당일에만 잡아두고 수량만 잡아야 해 ·
+        다음날 9시 반 처음 돌릴 때 그 날짜로 실제 발주 넣고 넘겨 · 먼저 잡아뒀으면 수량도 안 잡아야 해».
+     낮 판 = 평일 09:30~16:00 — 예전 그대로(대조 → 재고 없음 → F3·F4 → 오늘 탭).
+     밤 판 = 그 밖 전부 — 대조 + 판정대로 실행(잡기·대기)만. 재고 없음 이동·발주 웹·오늘 탭 이동·재고 없음 다시 보기는 안 한다.
+       기준 날짜 = 다음 영업일 탭(평일 09:30 전이면 오늘 탭). 그 탭이 없으면 «나간 것 0» — 밤에 잡은 몫은 아침 판이 여유로 보고 또 안 잡는다. */
+  function afNightNow() {
     var k = afKst(), wd = k.getUTCDay(), hm = k.getUTCHours() * 60 + k.getUTCMinutes();
-    return wd !== 0 && wd !== 6 && hm >= 9 * 60 + 30 && hm <= 17 * 60;
+    return !(wd >= 1 && wd <= 5 && hm >= 9 * 60 + 30 && hm < 16 * 60);
+  }
+  function afNightTab() {
+    var k = afKst(), wd = k.getUTCDay(), hm = k.getUTCHours() * 60 + k.getUTCMinutes();
+    if (wd >= 1 && wd <= 5 && hm < 9 * 60 + 30) return todayTab();
+    var d = new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()));
+    do { d = new Date(d.getTime() + 86400000); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+    return ('0' + (d.getUTCMonth() + 1)).slice(-2) + ('0' + d.getUTCDate()).slice(-2);
+  }
+  /* 🌙 밤 판에서 아직 못 채운 줄 수(잡기·대기 다 걸었어도 우리 몫이 모자란 것) — 0 이면 밤엔 새 주문 올 때만 돈다 */
+  function afShortCount() {
+    return (LAST_HITS || []).filter(function (h) { return h && (h.need || 0) > (h.avail || 0) && h.act !== 'free'; }).length;
+  }
+  /* 🧾 12-11 «잡을 수 있는데 안 잡은 것» 으로 멈추면 어느 상품인지 기록에 남긴다(09:37 7건 — 이유를 못 댔다) */
+  function afSetList() {
+    return (LAST_HITS || []).filter(function (h) { return h && h.set > 0; }).map(function (h) {
+      var r = h.row || {};
+      return (h.raw || r.name) + ' (필요 ' + h.need + ' · 잡은 ' + h.mine + ' − 나감 ' + h.used + ' · 창고 잔여 ' + r.left + (r.locked ? ' 잠김' : '') + ' → 잡기 ' + h.set + ')';
+    });
   }
   /* 확인창·알림창을 대신 받는다 — answer(msg) 가 true/false 를 정한다. 받은 글은 전부 남긴다. */
   function afDialogs(w, answer) {
@@ -4201,13 +4230,20 @@
       /* 실행 뒤에도 버튼은 남는다(«사용» 줄은 늘 세고 ✅ 딱지만 붙음 — 12-03 첫 판 오판). 실행을 못 했을 때만 멈춘다 */
       var rb2 = el('qtyb-run');
       if (rb2 && !out.run) throw new Error('판정대로 실행 버튼이 ' + (rb2.disabled ? '잠겨' : '남아') + ' 있는데 실행을 못 했습니다 — 사람이 봐야 합니다');
+      if (AF_NIGHT) return;                                  // 🌙 밤 판은 수량만 — 재고 없음으로 안 내린다(다음 영업일 첫 판이 한다)
       var sb = el('qtyb-send'), n = +(((sb && sb.textContent) || '').match(/\((\d+)\)/) || [])[1] || 0;
       if (!n) return;
       return afGate('재고 없음 이동 (' + n + '건)', '수량 웹에 판정대로 걸었습니다(' + (out.run ? out.run.ok : 0) + '건) — 재고 없음으로는 안 내렸고 당일 시트 그대로. 수량 패널 [🚫 재고 없음으로 이동] 부터 손으로').then(function () {
       sb = el('qtyb-send');
       var a0 = dlg.alerts.length; sb.click();
       return afWait(function () { return dlg.refused.length || dlg.alerts.length > a0; }, 180000, 600, '재고 없음 이동을 시트에 보낸 뒤 결과를 기다리던 중 — 내려갔을 수 있으니 당일·재고 없음 탭 확인, 발주 웹은 안 했음').then(function () {
-        if (dlg.refused.length) throw new Error('재고 없음 이동 멈춤: ' + dlg.refused[dlg.refused.length - 1].slice(0, 300));
+        if (dlg.refused.length) {
+          var sl = afSetList(), rl = ((el('qtyb-runlog') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+          throw new Error('재고 없음 이동 멈춤: ' + dlg.refused[dlg.refused.length - 1].split('\n')[0].slice(0, 120)
+            + (sl.length ? ' · 잡을 수 있는데 안 잡은 것 ' + sl.length + '건: ' + sl.join(' / ') : '')
+            + ' · 방금 판정대로 실행 ' + (out.run ? out.run.ok + '건 걸음' + (out.run.bad ? ' · 실패 ' + out.run.bad : '') + (out.run.skip ? ' · 건너뜀 ' + out.run.skip : '') : '안 함')
+            + (rl ? ' · 실행 기록: ' + rl.slice(0, 400) : ''));
+        }
         var m = dlg.alerts[dlg.alerts.length - 1];
         if (/내릴 줄이 없습니다/.test(m)) { out.noout = true; return; }          // 다시 세어 보니 그 사이 수량이 생김
         if (!/재고 없음으로 내렸습니다/.test(m)) throw new Error('재고 없음 이동: ' + m.slice(0, 300));
@@ -4362,7 +4398,10 @@
   }
   function afRunGo(why, mode, step, n) {
     afWatchStart();
-    afSay('시작 (' + why + ')');
+    var night = afNightNow();
+    AF_NIGHT = night; AF_DAYTAB = night ? afNightTab() : '';
+    try { localStorage.setItem('qtybAfLastMode', night ? 'night' : 'day'); } catch (e) {}
+    afSay((night ? '🌙 밤 판 — 수량만(기준 ' + AF_DAYTAB + ') ' : '') + '시작 (' + why + ')');
     var noneP = function () {        // 지난 판 등록분 옮기기가 끝난 뒤에 돈다(동시에 돌면 당일 줄이 엉킨다)
       return afNoneDue() ? afNone().then(function (r) { n.none = r.msg; afSay('📦 재고 없음 ' + r.msg); },
         function (e) { if (e && e.stopped) throw e; n.none = '실패: ' + ((e && e.message) || e); afSay('📦 재고 없음 다시 보기 실패 — ' + n.none + ' (당일 몫은 그대로 진행)'); })
@@ -4439,10 +4478,18 @@
         });
       });
     }
-    return pendP.then(noneP).then(function () { step = '대조'; return afQty(); }).then(function (q) {
+    return pendP.then(night ? function () {} : noneP).then(function () { step = '대조'; return afQty(); }).then(function (q) {
       n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
+      try { localStorage.setItem('qtybAfShort', String(q.empty ? 0 : afShortCount())); } catch (e) {}
+      if (night) return { night: true, empty: !!q.empty };
       return regRound(0, null);
     }).then(function (r) {
+      if (r.night) {
+        var nm = r.empty ? '당일에 줄 없음' : ('대조 실행 ' + (n.run || 0) + ' · 아직 모자란 ' + (localStorage.getItem('qtybAfShort') || 0) + '건(수량 열리면 다시)');
+        nm = '🌙 밤 판(기준 ' + AF_DAYTAB + ') — ' + nm + ' · 등록·오늘 탭 이동은 다음 영업일 09:30 첫 판';
+        afSay('✅ ' + nm);
+        return afApi('autoflowlog', { ok: true, step: '밤', msg: nm, n: n });
+      }
       var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
       msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + (n.over ? '⚖️ ' + n.over + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
@@ -4460,6 +4507,7 @@
       return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n }).catch(function () {});
     }).then(function () {
       sheetPost('autoidle', [], null, 30000).catch(function () {});   // 🔒 12-08 「자동 발주 넣는 중」 표시 지우기(사람 「🚚 발주 웹으로 보내기」 다시 열림)
+      AF_NIGHT = false; AF_DAYTAB = '';
       afWatchEnd(); AF.stop = false;
       AF.busy = false; localStorage.removeItem('qtybAfLock'); localStorage.removeItem('qtybAfRunning');
       var dg = AF.dlg; AF.dlg = null; if (dg) setTimeout(function () { if (dg.alerts.length) afSay('알림창 ' + dg.alerts.length + '개 받음'); dg.restore(); }, 15000);
@@ -4500,7 +4548,7 @@
           다른 탭마다 «도는 탭이 없습니다» 가 떴다). 버튼 글자도 같이 다시 그린다. */
     afBeat();
     try { afTabPaint(); } catch (e) {}
-    if (AF.busy || !stockOn() || useMine() || !SHEET_ID || !afInHours()) return;
+    if (AF.busy || !stockOn() || useMine() || !SHEET_ID) return;     // 🌙 12-11 시간 제한 없음 — 밤엔 수량만(afNightNow)
     afApi('autoflowget').then(function (s) {
       if (!s || !s.ok) return;
       AF.mode = '1';                                              // 켜짐 = 등록 + 오늘 탭 이동까지 한 판(«F3까지만» 은 12-03 폐기)
@@ -4545,14 +4593,21 @@
       /* ✍️ 수동 발주 = 대신 발주 [📤 발주 넣고 당일 시트로 바로 보내기]를 누르면 서버가 AUTOFLOW_KICK 을 찍는다 → 바로 한 판(대조로 재고 파악부터 F4까지)
          (12-03 홍팀장 「수동은 받을 때 재고를 안 보고 바로 시트로 가니 그 버튼이 재고 파악부터 F4까지 하게」) */
       var kick = s.kick && s.kick !== (localStorage.getItem('qtybAfKick') || '');
-      var noneDue = afNoneDue();                                     // 📦 재고 없음 30분마다 (12-08)
-      if (fresh || cut || retry || turnedOn || deadline || kick || noneDue) {
+      var night = afNightNow();
+      var noneDue = !night && afNoneDue();                           // 📦 재고 없음 30분마다 (12-08) — 밤엔 안 함
+      /* 🌙 밤: 못 채운 줄이 남아 있으면 수량이 바뀌는 순간(2분 간격) 또는 10분마다 다시 잡으러 간다 */
+      var shortN = +localStorage.getItem('qtybAfShort') || 0;
+      var sinceTry = Date.now() - lastTry;
+      var nightDue = night && shortN > 0 && ((+window.__QTYB_STOCKMOVE || 0) > lastTry && sinceTry >= 2 * 60000 || sinceTry >= 10 * 60000);
+      /* ☀️ 밤 판 뒤 첫 낮 판(평일 09:30) — 밤새 당일에 잡아 둔 줄을 그날 날짜로 등록·이동 */
+      var dayStart = !night && localStorage.getItem('qtybAfLastMode') === 'night';
+      if (fresh || cut || retry || turnedOn || deadline || kick || noneDue || nightDue || dayStart) {
         if (s.sent) localStorage.setItem('qtybAfSent', s.sent);
         if (s.kick) localStorage.setItem('qtybAfKick', s.kick);
         if (dlKey) localStorage.setItem('qtybAfDl', dlKey);            // :50 이후 한 판 돌았으면 마감 몫은 끝
         localStorage.setItem('qtybAfRunning', '1');
         localStorage.setItem('qtybAfTry', String(Date.now()));
-        afRun(fresh ? '새 주문' : kick ? '수동 발주 바로 보내기' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : retry ? '막힌 판 다시' : '재고 없음 30분');
+        afRun(fresh ? '새 주문' : kick ? '수동 발주 바로 보내기' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : retry ? '막힌 판 다시' : dayStart ? '아침 첫 판' : nightDue ? '🌙 수량 다시 보기' : '재고 없음 30분');
       } else if (dot) dot.textContent = s.hold ?('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
     }).catch(function () {});
   }
