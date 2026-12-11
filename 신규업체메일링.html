@@ -88,11 +88,6 @@
     <button class="tab active" type="button" data-sec="compose">✉️ 메일 작성</button>
     <!-- 🎯 발굴 명단 탭 삭제 (2026-11-19 홍팀장). 화면(sec-balgul)·코드는 남김 — bgToMail 을 몰 탭이 같이 쓴다 -->
     <span id="bg-tabn" hidden></span>
-    <button class="tab" type="button" data-sec="onnuri">🐟 꾹AI온누리몰</button>
-    <button class="tab" type="button" data-sec="nuri">🛒 온누리마켓</button>
-    <button class="tab" type="button" data-sec="gm">🟢 G마켓</button>
-    <button class="tab" type="button" data-sec="el">🔟 11번가</button>
-    <button class="tab" type="button" data-sec="cp">🛒 쿠팡</button>
     <button class="tab" type="button" data-sec="pd">🍱 팔도감</button>
     <button class="tab" type="button" data-sec="hist">📋 발송 히스토리</button>
   </div>
@@ -1713,7 +1708,7 @@ async function copyPreview(){
 /* ══ 📑 섹션 탭 ═══════════════════════════════════════════════════════════
    홍팀장 2026-10-29: 「메일 보낸 히스토리는 탭 하나 더 만들어서 안 보이게 만들어도 되니까
    발굴명단에서 업체 선택하면 바로 메일링 할 수 있게」 */
-const SECS={compose:['sec-compose'], onnuri:['sec-onnuri'], nuri:['sec-onnuri'], gm:['sec-onnuri'], el:['sec-onnuri'], cp:['sec-onnuri'], pd:['sec-onnuri'], hist:['sec-hist']};   // 🎯 balgul 탭 삭제(11-19)
+const SECS={compose:['sec-compose'], pd:['sec-onnuri'], hist:['sec-hist']};   // 🎯 balgul 탭 삭제(11-19) · 옛 몰 5개 삭제(12-11)
 let SEC='compose';
 function showSec(k){
   if(!SECS[k])return;
@@ -1729,24 +1724,15 @@ function showSec(k){
    «무엇을 보고» 문구만 «꾹AI온누리몰에 입점하신 ○○ 스토어»로 바꾼다. 연락처 칸 옆엔 📋 복사(식별자 옆 복사 버튼 규칙). */
 /* 🛒 몰 탭은 같은 화면을 몰만 바꿔 쓴다 (11-19 온누리마켓 추가). 새 몰 = 여기 한 줄 + 데이터 파일 + 탭 버튼 하나. */
 var ON_MALLS={
-  onnuri:{file:'onnuri-sellers.js', v:'ONNURI_SELLERS', title:'🐟 꾹AI온누리몰 · 수산 입점 상점', mall:'꾹AI온누리몰', shop:n=>'https://onnuri.ai/market?k_shopno='+n, shopLb:'🏪 온누리',
-    desc:'onnuri.ai 수산 카테고리 상품 2,066개를 판매 상점으로 묶은 27곳 (11-19 수집). 상품수 = 그 상점의 온누리몰 전체 상품 수. ✅ = 연락처 거의 확실 · ❓ = 같은 이름 다른 업체일 수 있음'},
-  nuri:{file:'nurimarket-sellers.js', v:'NURIMARKET_SELLERS', title:'🛒 온누리마켓 · 수산/건어물 판매자', mall:'온누리마켓', shop:n=>'https://nurimarket.co.kr/shop/seller/'+n, shopLb:'🛒 판매자 상품',
-    desc:'nurimarket.co.kr 수산/건어물 1,351개 중 500개 샘플의 «판매자 정보»로 묶은 48곳 (11-19 수집). 전화·주소는 몰 공식 판매자 정보라 확실. 이메일은 몰에 안 나와서 꾹AI온누리몰과 겹치는 곳만 있음. 상품수 = 샘플 안 수산 상품 수. 메모 칸 = 주소'},
-  gm:{file:'gmarket-sellers.js', v:'GMARKET_SELLERS', title:'🟢 G마켓 · 수산 판매자', mall:'G마켓', shop:n=>'https://minishop.gmarket.co.kr/'+n, shopLb:'🟢 미니샵',
-    desc:'G마켓 수산 검색(수산물·오징어·새우·꽃게 등 16개 단어) 상품 1,615개에서 수산 상품 3개 이상 올린 판매자 152곳 (11-19 수집, 백화점·홈쇼핑 제외). 상호·전화·메일·사업자번호·주소는 미니샵 [판매자정보] 그대로. 상품수 = 샘플 안 수산 상품 수. 취급 칸 = 미니샵 G마켓 카테고리. 메모 칸 = 주소'},
-  /* 🔴 홍팀장 2026-11-24 「g마켓 너무 오래된 업체들이 많다 · 11번가도 같은 기준으로 해 24년 이후 업체만」
-     → 아래 두 탭은 «공정위 신고일자 2024-01-01 이후»만 담는다(업체 나이는 가장 이른 신고일로 본다). */
-  el:{file:'11st-sellers.js', v:'ELEVENST_SELLERS', title:'🔟 11번가 · 수산 판매자 (2024년 이후 신고)', mall:'11번가', shop:n=>'https://search.11st.co.kr/pc/total-search?kwd='+encodeURIComponent(n), shopLb:'🔟 11번가 상품',
-    desc:'11번가 수산 검색 15개 단어 상품 908개 → 판매자 287곳 → 공정위 신고일자 2024년 이후 + 메일이나 휴대폰이 잡힌 26곳. 상호·대표자·스토어명은 11번가 판매자정보, 사업자번호·신고일자·취급품목·메일·휴대폰은 공정위 사업자번호 조회(11번가는 판매자 메일을 공개하지 않는다). 메모 🔎 = 다른 몰 명단에도 사업자번호가 같은 업체가 있다는 뜻. 한 사람이 번호만 바꿔 돌리는 스토어는 한 줄로 합쳤다. 메모 칸 = 신고연도 · 공정위 취급품목'},
-  cp:{file:'coupang-sellers.js', v:'COUPANG_SELLERS', title:'🛒 쿠팡 · 수산 판매자 (2024년 이후 신고)', mall:'쿠팡', shop:n=>'https://www.coupang.com/vp/products/'+n, shopLb:'🛒 쿠팡 상품',
-    desc:'쿠팡 수산 검색 19개 단어 상품 959개 중 판매자정보를 읽은 것에서 통신판매업 신고가 2024년 이후인 곳만. 상호·대표자·사업자번호·연락처·메일·주소·신고번호 전부 쿠팡 상품 페이지 공식 표시 그대로. 🔴 쿠팡이 수집 도중 차단해 표본이 작다 — 풀리면 더 채운다. 메모 칸 = 신고연도 · 주소'},
+  /* 🗑 2026-12-11 홍팀장 「삭제하라고, 다시 찾는다고 숨기라고 했어 — 오래 됐으니까 다시 찾아서 한다」
+     → 11-19·11-24 수집분(꾹AI온누리몰·온누리마켓·G마켓·11번가·쿠팡) 탭과 데이터 파일을 지웠다.
+     다시 수집하면 새로 한 줄 넣는다. 옛 명단이 필요하면 git 이력에 그대로 있다. */
   /* 🔗 링크는 그 업체 «상품 페이지»로 간다 (2026-12-11 홍팀장 「업체명 검색 말고 그 업체가 뭘 파는지 볼 수 있는
      상품 페이지 링크를 붙여」) — r[8] = 그 업체 상품 하나의 productId. 상품ID 없는 줄은 명단에 안 넣는다. */
   pd:{file:'paldogam-sellers.js', v:'PALDOGAM_SELLERS', title:'🍱 팔도감 · 수산 판매자 (2024년 이후 신고)', mall:'팔도감', shop:n=>'https://8dogam.com/product/'+n, shopLb:'🍱 팔도감 상품',
     desc:'팔도감(8dogam.com, (주)라포랩스 제철먹거리 앱) 수산물 카테고리 + 수산 검색어 상품 729개 → 판매자 211곳 → 신고 2024년 이후 27곳(거래처·주력 아닌 곳 제외). 상호·대표자·사업자번호·휴대폰·메일·주소·신고번호 전부 팔도감 공식 판매자정보 그대로. 🔗 링크를 누르면 그 업체가 파는 상품 페이지로 바로 간다. 🟢 연락처 품질이 제일 좋다 — 전체 211곳 중 메일·휴대폰 90%대. 🔴 산지 생산자가 많아 2024년 전 신고가 대부분이다 — 연도 기준을 풀면 바로 늘어난다. 메모 칸 = 신고연도 · 사업장 주소'}
 };
-let ON_ROWS=null, ON_CT=true, ON_MALL='onnuri'; const ON_CACHE={};
+let ON_ROWS=null, ON_CT=true, ON_MALL='pd'; const ON_CACHE={};
 function onLoad(k){
   ON_MALL=k; const M=ON_MALLS[k]; $('on-title').textContent=M.title; $('on-desc').textContent=M.desc;
   if(ON_CACHE[k]){ ON_ROWS=ON_CACHE[k]; onRender(); return; }
