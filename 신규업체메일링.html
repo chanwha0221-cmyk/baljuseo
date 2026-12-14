@@ -88,7 +88,6 @@
     <button class="tab active" type="button" data-sec="compose">✉️ 메일 작성</button>
     <!-- 🎯 발굴 명단 탭 삭제 (2026-11-19 홍팀장). 화면(sec-balgul)·코드는 남김 — bgToMail 을 몰 탭이 같이 쓴다 -->
     <span id="bg-tabn" hidden></span>
-    <button class="tab" type="button" data-sec="cp2">🛒 쿠팡</button>
     <button class="tab" type="button" data-sec="el2">🔟 11번가</button>
     <button class="tab" type="button" data-sec="pd">🍱 팔도감</button>
     <button class="tab" type="button" data-sec="hist">📋 발송 히스토리</button>
@@ -1757,7 +1756,7 @@ async function copyPreview(){
 /* ══ 📑 섹션 탭 ═══════════════════════════════════════════════════════════
    홍팀장 2026-10-29: 「메일 보낸 히스토리는 탭 하나 더 만들어서 안 보이게 만들어도 되니까
    발굴명단에서 업체 선택하면 바로 메일링 할 수 있게」 */
-const SECS={compose:['sec-compose'], el2:['sec-onnuri'], cp2:['sec-onnuri'], pd:['sec-onnuri'], hist:['sec-hist']};   // 🎯 balgul 탭 삭제(11-19) · 옛 몰 5개 삭제(12-11)
+const SECS={compose:['sec-compose'], el2:['sec-onnuri'], pd:['sec-onnuri'], hist:['sec-hist']};   // 🎯 balgul 탭 삭제(11-19) · 옛 몰 5개 삭제(12-11)
 let SEC='compose';
 function showSec(k){
   if(!SECS[k])return;
@@ -1774,9 +1773,6 @@ function showSec(k){
 /* 🛒 몰 탭은 같은 화면을 몰만 바꿔 쓴다 (11-19 온누리마켓 추가). 새 몰 = 여기 한 줄 + 데이터 파일 + 탭 버튼 하나. */
 var ON_MALLS={
   /* el2 = 12-14 새 수집. 옛 11번가 탭(el)은 [이 탭 삭제]로 지운 설정이 남아 있어 열쇠를 새로 땄다 */
-  /* cp2 = 12-14 신고자료로 만든 명단. 🔴 쿠팡 페이지를 자동으로 열지 않는다(11-24 회사 IP 잠김) — 상품 링크가 없어 «쿠팡 검색»을 사람이 누른다 */
-  cp2:{file:'coupang-sellers.js', v:'COUPANG_SELLERS', title:'🛒 쿠팡 · 수산 법인 (2024년 이후 신고)', mall:'쿠팡', shop:n=>'https://www.coupang.com/np/search?q='+encodeURIComponent(n), shopLb:'🛒 쿠팡 검색',
-    desc:'12-14 · 30곳. 통신판매 신고 때 판매처를 쿠팡으로 적은 수산 법인(공정위 공개자료). 지금 쿠팡에서 파는지는 확인 안 된 명단 — 상품수는 모름(0), 링크는 쿠팡 검색'},
   el2:{file:'11st-sellers.js', v:'ELEVENST_SELLERS', title:'🔟 11번가 · 수산 판매자 (2024년 이후 신고)', mall:'11번가', shop:n=>'https://www.11st.co.kr/products/'+n, shopLb:'🔟 11번가 상품',
     desc:'12-14 수집 38곳(2차 8곳은 맨 위). 수산 검색어 28개에서 나온 판매자 중 통신판매 신고 2024년 이후이고 메일이나 휴대폰이 있는 곳. 링크를 누르면 그 업체 상품 페이지. 메모 칸 = 신고연도 · 품목 · 주소'},
   /* 🗑 2026-12-11 홍팀장 「삭제하라고, 다시 찾는다고 숨기라고 했어 — 오래 됐으니까 다시 찾아서 한다」
