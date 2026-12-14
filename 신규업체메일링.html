@@ -1833,39 +1833,37 @@ async function onDup(){
   window.focus();
   /* 🔴 확인창(confirm)으로 묻지 않는다 (26-12-14 홍팀장 「찾으면 알려주든가 판단을 할 거 아녀, 빼지 않음 하면 내가 어케 아냐」 — 천사푸드)
        보드 창이 닫힌 직후라 확인창이 안 보인 채 «취소»로 넘어갈 수 있고, 그러면 어디가 왜 걸렸는지도 안 남는다.
-       → 걸린 곳·이유를 표 위 상자에 띄워 두고 거기서 [🗑 빼기]/[다른 곳]을 누른다. 누를 때까지 안 사라진다.
-     near = 이름이 한두 글자만 다른 거래처 (11-20 «자은앤엔피 ↔ 자은엔앤피 — 여기 맞냐고 확인해라») */
+       → 걸린 곳·이유를 표 위 상자에 띄워 두고 거기서 [🗑 빼기]/[남기기]을 누른다. 누를 때까지 안 사라진다.
+     🔴 이름만 비슷한 곳은 묻지 않는다 (26-12-14 홍팀장 「비슷한 걸로 물어보지 마, 사업자번호랑 다 있잖아」) — 사업자번호·전화·메일·상호 일치만. */
   const items=[];
   (res||[]).forEach(x=>{
     if(x.why&&x.why.length)items.push({name:x.name,why:x.why.join(' / ')});
-    else if(x.near&&x.near.length)items.push({name:x.name,near:1,why:x.near.map(c=>'거래처 «'+c.client+'»'+(c.dist?'('+c.dist+')':'')+(c.hit&&c.hit!==c.client?' 걸린 이름 «'+c.hit+'»':'')).join(' / ')+' 비슷한 이름'});
   });
   if(!items.length){ st('✅ 중복 없음 ('+rows.length+'곳 검사)'); return; }
-  items.sort((a,b)=>(a.near||0)-(b.near||0));
   DUP={mall,items}; st(rows.length+'곳 검사 — '+items.length+'곳 걸림'); onDupBox();
 }
-let DUP=null;   // {mall, items:[{name, why, near}]} — 아직 판단 안 한 중복
+let DUP=null;   // {mall, items:[{name, why}]} — 아직 판단 안 한 중복
 function onDupBox(){
   const box=$('on-dupbox'); if(!box)return;
   if(!DUP||DUP.mall!==ON_MALL||!DUP.items.length){ box.style.display='none'; box.innerHTML=''; return; }
-  const sure=DUP.items.filter(x=>!x.near).length;
+  const n=DUP.items.length;
   box.innerHTML='<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><b>🔍 중복 '+DUP.items.length+'곳 — 목록에서 뺄까요?</b><span style="flex:1"></span>'
-    +(sure>1?'<button class="btn sm brand" type="button" data-dp="all">🗑 일치하는 '+sure+'곳 모두 빼기</button>':'')+'</div>'
+    +(n>1?'<button class="btn sm brand" type="button" data-dp="all">🗑 '+n+'곳 모두 빼기</button>':'')+'</div>'
     +DUP.items.map((x,i)=>'<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #eee">'
-      +'<b style="flex:none">'+esc(x.name)+'</b><span style="flex:1;min-width:0;color:var(--sub)">'+(x.near?'🤏 같은 업체 맞습니까? — ':'')+esc(x.why)+'</span>'
+      +'<b style="flex:none">'+esc(x.name)+'</b><span style="flex:1;min-width:0;color:var(--sub)">'+esc(x.why)+'</span>'
       +'<button class="btn sm brand" type="button" data-dp="out" data-i="'+i+'">🗑 빼기</button>'
-      +'<button class="btn sm ghost" type="button" data-dp="keep" data-i="'+i+'">'+(x.near?'다른 곳':'남기기')+'</button></div>').join('');
+      +'<button class="btn sm ghost" type="button" data-dp="keep" data-i="'+i+'">남기기</button></div>').join('');
   box.style.display='';
 }
 document.addEventListener('click',async e=>{
   const b=e.target.closest&&e.target.closest('[data-dp]'); if(!b||!DUP||b.disabled)return;
   const k=b.getAttribute('data-dp'), D=DUP, st=t=>{ $('on-dupst').textContent=t; };
-  const pick=k==='all'?D.items.filter(x=>!x.near):[D.items[+b.getAttribute('data-i')]].filter(Boolean);
+  const pick=k==='all'?D.items.slice():[D.items[+b.getAttribute('data-i')]].filter(Boolean);
   if(!pick.length)return;
   if(k!=='keep'){
     $('on-dupbox').querySelectorAll('button').forEach(x=>{ x.disabled=true; });
     const before=SET.mall_rowhide, m=onHideMap(); m[D.mall]=m[D.mall]||{};
-    pick.forEach(x=>{ m[D.mall][x.name]='중복: '+x.why+(x.near?' — 확인함':''); });
+    pick.forEach(x=>{ m[D.mall][x.name]='중복: '+x.why; });
     try{ await onHideSave(m); }catch(err){ SET.mall_rowhide=before; st('⚠️ 저장 실패 — '+err.message); onDupBox(); return; }
     st('🗑 '+pick.map(x=>x.name).join(', ')+' 뺌 — [🙈 뺀 곳 보기]에서 되살릴 수 있음');
   } else st(pick[0].name+' 남김');

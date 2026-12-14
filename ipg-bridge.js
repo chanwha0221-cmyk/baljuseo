@@ -223,29 +223,8 @@
           (d.affiliates || []).forEach(function (a) { if (same([a.company_name])) add('🚫 자회사 «' + a.company_name + '» ' + by + ' 일치'); });
           (d.problem_vendors || []).forEach(function (p) { if (same([p.company_name, p.channel_name])) add('⚠ 문제업체 «' + p.company_name + '»' + (p.problem ? ' ' + p.problem : '')); });
         }
-        /* 🤏 비슷한 이름 (2026-11-20 홍팀장 «자은앤엔피 — 내 업체 자은엔앤피인데 못 거른다 / 짜치게 틀린 건 비슷한 데가 있는데 여기 맞냐고 확인해라»)
-           보드 검색은 글자가 그대로 들어 있어야 걸린다 → 상호 앞 두 글자·뒤 두 글자로 따로 찾아, 한두 글자만 다른 거래처를 «비슷»으로 돌려준다.
-           빼지는 않는다 — 도구가 하나씩 «여기 맞냐» 묻는다. 이미 중복으로 걸렸으면 안 찾는다. */
-        var near = [];
-        var me = nk(r.name);
-        var mc = coreName(r.name);
-        if (!why.length && mc.length >= 3) {
-          var nseen = {};
-          var qs = [mc.slice(0, 2), mc.slice(-2)];
-          for (var j = 0; j < qs.length; j++) {
-            var dd; try { dd = await api('/clients/search?q=' + encodeURIComponent(qs[j])); } catch (e) { continue; }
-            (dd.items || []).forEach(function (c) {
-              [c.client_name, c.channel_name, c.business_name, c.channel_alias].concat((c.extra_names || []).map(function (e) { return e.name; })).forEach(function (n) {
-                if (nseen[c.id]) return;
-                if (likeName(n, r.name)) {
-                  nseen[c.id] = 1;
-                  near.push({ id: c.id, client: c.client_name || c.channel_name, dist: c.external_distributor_name || '', hit: n });
-                }
-              });
-            });
-          }
-        }
-        return { name: r.name, why: why, near: near };
+        /* 비슷한 이름 찾기는 뺐다 (26-12-14 홍팀장 「비슷한 걸로 물어보지 마, 사업자번호랑 다 있잖아」) */
+        return { name: r.name, why: why };
       }
       await Promise.all([0, 1, 2].map(async function () { while (i < rows.length) { var r = rows[i++]; out.push(await one(r)); badge('중복검색 ' + out.length + '/' + rows.length); } }));
       return out;
