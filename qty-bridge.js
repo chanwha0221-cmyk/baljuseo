@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-11a';
+  var QTYB_VER = '2026-12-14a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -3918,7 +3918,7 @@
             + (skip.length ? ' · ' + skip.length + '건 건너뜀' : '')
             + (bad.length ? ' · ' + bad.length + '건 실패' : '');
           /* ✅ 눌렀다는 표시를 다음 대조까지 남긴다 — 바로 아래 scanAll 이 화면을 새로 그려도 안 지워진다 */
-          RUN_DONE = { at: Date.now(), ok: ok, skip: skip.length, bad: bad.length };
+          RUN_DONE = { at: Date.now(), ok: ok, skip: skip.length, bad: bad.length, skipList: skip.slice() };
           var h2 = '';
           if (bad.length)  h2 += '<b style="color:#b91c1c">안 된 것</b><br>' + bad.map(esc).join('<br>');
           if (skip.length) h2 += (h2 ? '<br><br>' : '') + '<b>건너뛴 것</b> — 이미 되어 있어 다시 걸지 않았습니다<br>' + skip.map(esc).join('<br>');
@@ -4242,7 +4242,8 @@
           throw new Error('재고 없음 이동 멈춤: ' + dlg.refused[dlg.refused.length - 1].split('\n')[0].slice(0, 120)
             + (sl.length ? ' · 잡을 수 있는데 안 잡은 것 ' + sl.length + '건: ' + sl.join(' / ') : '')
             + ' · 방금 판정대로 실행 ' + (out.run ? out.run.ok + '건 걸음' + (out.run.bad ? ' · 실패 ' + out.run.bad : '') + (out.run.skip ? ' · 건너뜀 ' + out.run.skip : '') : '안 함')
-            + (rl ? ' · 실행 기록: ' + rl.slice(0, 400) : ''));
+            + (rl ? ' · 실행 기록: ' + rl.slice(0, 400) : '')
+            + (function () { var g = ((out.run && out.run.skipList) || []).filter(function (x) { return /\[잡기\]/.test(x); }); return g.length ? ' · 잡기 건너뛴 이유: ' + g.join(' / ').slice(0, 600) : ''; })());
         }
         var m = dlg.alerts[dlg.alerts.length - 1];
         if (/내릴 줄이 없습니다/.test(m)) { out.noout = true; return; }          // 다시 세어 보니 그 사이 수량이 생김
@@ -4342,6 +4343,87 @@
     }).then(function () { try { dlg.restore(); } catch (e) {} fr.remove(); return res; },
             function (e) { try { dlg && dlg.restore(); } catch (x) {} fr.remove(); throw e; });
   }
+  /* 🚨 2026-12-14 홍팀장 「10시 마감 주문이 오류나서 발주를 안 넘기면 오늘 못 보내잖아, 그런 게 있을 때는 알림을 달라니까」
+     (09:57 추어탕 등 7건이 대조에서 멈췄는데 화면 글자뿐이라 놓칠 뻔) — 막히면 윈도우 알림 + 소리 + 열려 있는 수량 웹 탭 전부에 빨간 띠.
+     1시간 안에 마감인 상품이 걸려 있으면 막힐 때마다, 아니면 같은 사유 한 번만. 띠는 [확인] 누를 때까지 남는다. */
+  var ALARM = 'qtybAlarm';
+  function afDlNext() {                                        // 1시간 안에 닥친 발주 마감(평일 10·12·14·16시), 없으면 0
+    var k = afKst(), wd = k.getUTCDay(), h = k.getUTCHours() + 1;
+    return wd >= 1 && wd <= 5 && [10, 12, 14, 16].indexOf(h) >= 0 ? h : 0;
+  }
+  function afDlItems() {                                       // 이번 판 대조에 있던 것 중 1시간 안에 마감인 상품
+    return (LAST_HITS || []).filter(function (x) {
+      if (!x || !(x.need > 0) || !x.row) return false;
+      var ml = minsLeft(dlHour(x.row.dlRaw));
+      return ml != null && ml >= 0 && ml <= 60;
+    }).map(function (x) { return (x.raw || x.row.name) + ' ' + x.need + '개(' + dlHour(x.row.dlRaw) + '시)'; });
+  }
+  function afAlarmBar(a) {
+    var old = document.getElementById('qtyb-alarm'); if (old) old.remove();
+    if (!a) return;
+    var d = document.createElement('div');
+    d.id = 'qtyb-alarm';
+    d.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;background:#b42318;color:#fff;padding:12px 18px;font:700 15px/1.5 sans-serif;box-shadow:0 3px 14px rgba(0,0,0,.35);white-space:pre-wrap';
+    var t = document.createElement('div'); t.textContent = a.title + '\n' + a.body; d.appendChild(t);
+    var b = document.createElement('button');
+    b.textContent = '확인'; b.style.cssText = 'margin-top:6px;padding:5px 18px;border:0;border-radius:6px;background:#fff;color:#b42318;font-weight:800;cursor:pointer';
+    b.onclick = function () { try { localStorage.removeItem(ALARM); } catch (e) {} afAlarmBar(null); };
+    d.appendChild(b); document.body.appendChild(d);
+  }
+  function afBeep() {
+    try {
+      var C = window.AudioContext || window.webkitAudioContext, c = new C();
+      [0, 0.35, 0.7, 1.4, 1.75, 2.1].forEach(function (at) {
+        var o = c.createOscillator(), g = c.createGain();
+        o.frequency.value = 880; g.gain.value = 0.25; o.connect(g); g.connect(c.destination);
+        o.start(c.currentTime + at); o.stop(c.currentTime + at + 0.22);
+      });
+      setTimeout(function () { try { c.close(); } catch (e) {} }, 3500);
+    } catch (e) {}
+  }
+  function afAlarm(title, body) {
+    var a = { title: title, body: String(body || '').slice(0, 700), at: Date.now() };
+    try { localStorage.setItem(ALARM, JSON.stringify(a)); } catch (e) {}      // 다른 수량 탭은 storage 이벤트로 같이 뜬다
+    try { afAlarmBar(a); } catch (e) {}
+    afBeep();
+    try {
+      if (window.Notification && Notification.permission === 'granted') {
+        var nt = new Notification(title, { body: a.body.slice(0, 250), tag: 'qtyb-alarm', renotify: true, requireInteraction: true });
+        nt.onclick = function () { window.focus(); nt.close(); };
+      }
+    } catch (e) {}
+  }
+  function afAlarmLoad(raw) {
+    var a = null; try { a = JSON.parse(raw || 'null'); } catch (e) {}
+    if (a && Date.now() - a.at > 12 * 3600000) a = null;
+    if (document.body) afAlarmBar(a);
+  }
+  if (window.__QTYB_ALARM_H) window.removeEventListener('storage', window.__QTYB_ALARM_H);
+  window.__QTYB_ALARM_H = function (ev) { if (ev.key === ALARM) afAlarmLoad(ev.newValue); };
+  window.addEventListener('storage', window.__QTYB_ALARM_H);
+  try { afAlarmLoad(localStorage.getItem(ALARM)); } catch (e) {}
+  /* 판이 막혔을 때 — 마감 걸린 상품을 맨 앞에 적은 글을 돌려준다(서버 기록·폰 알림도 이 글을 쓴다) */
+  function afFailAlarm(step, msg) {
+    if (AF_NIGHT) return msg;
+    var reg = step === '오늘 탭 이동';                           // 발주 웹 등록은 끝난 뒤
+    var dl = afDlNext(), items = reg ? [] : afDlItems(), head = '';
+    if (items.length) head = '⏰ 마감 임박 ' + items.length + '건 발주 안 넘어감: ' + items.join(', ');
+    else if (dl && !reg && !(LAST_HITS || []).length) head = '⏰ ' + dl + '시 마감 전인데 발주가 막힘(대조 전이라 상품은 모름)';
+    var sig = step + '|' + msg, same = false;
+    try { same = localStorage.getItem('qtybAlarmSig') === sig; localStorage.setItem('qtybAlarmSig', sig); } catch (e) {}
+    if (head || !same) afAlarm(head ? '🚨 마감 전 발주 안 넘어감 — 지금 손으로 넣어야 합니다' : '⛔ 자동 발주 막힘', (head ? head + '\n' : '') + step + ' — ' + msg);
+    return (head ? head + ' · ' : '') + msg;
+  }
+  /* 판이 끝나지 않고 마감이 닥칠 때(:56, 16시 마감은 :58) — 기다리다 마감을 넘기지 않게 한 번 */
+  function afSlowAlarm() {
+    var k = afKst(), dl = afDlNext(), mm = k.getUTCMinutes();
+    if (!dl || mm < (dl === 16 ? 58 : 56)) return;
+    var key = k.toISOString().slice(0, 13);
+    if (AF.slowKey === key) return;
+    AF.slowKey = key;
+    var it = afDlItems();
+    afAlarm('🚨 ' + dl + '시 마감 직전인데 자동 발주가 아직 안 끝남', '지금 단계: ' + (AF.where || '시작') + (it.length ? '\n마감 임박: ' + it.join(', ') : '') + '\n등록 중일 수 있으니 발주 웹 [발주 조회] 먼저 확인하세요.');
+  }
   function afRun(why) {
     if (AF.busy) return Promise.resolve({ skip: 'busy' });
     var lk = +localStorage.getItem('qtybAfLock') || 0;
@@ -4398,6 +4480,7 @@
   }
   function afRunGo(why, mode, step, n) {
     afWatchStart();
+    LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
     var night = afNightNow();
     AF_NIGHT = night; AF_DAYTAB = night ? afNightTab() : '';
     try { localStorage.setItem('qtybAfLastMode', night ? 'night' : 'day'); } catch (e) {}
@@ -4494,6 +4577,7 @@
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
       msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + (n.over ? '⚖️ ' + n.over + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
       afSay('✅ ' + msg);
+      try { localStorage.removeItem('qtybAlarmSig'); } catch (e) {}
       return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n });
     }, function (e) {
       var msg = (e && e.message) || String(e);
@@ -4504,6 +4588,7 @@
       }
       if (n.over) msg = '⚖️ ' + n.over + ' · ' + msg;
       afSay('⛔ ' + step + ' — ' + msg);
+      try { msg = afFailAlarm(step, msg); } catch (x) {}
       return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n }).catch(function () {});
     }).then(function () {
       sheetPost('autoidle', [], null, 30000).catch(function () {});   // 🔒 12-08 「자동 발주 넣는 중」 표시 지우기(사람 「🚚 발주 웹으로 보내기」 다시 열림)
@@ -4548,6 +4633,7 @@
           다른 탭마다 «도는 탭이 없습니다» 가 떴다). 버튼 글자도 같이 다시 그린다. */
     afBeat();
     try { afTabPaint(); } catch (e) {}
+    if (AF.busy) { try { afSlowAlarm(); } catch (e) {} }
     if (AF.busy || !stockOn() || useMine() || !SHEET_ID) return;     // 🌙 12-11 시간 제한 없음 — 밤엔 수량만(afNightNow)
     afApi('autoflowget').then(function (s) {
       if (!s || !s.ok) return;
@@ -4620,7 +4706,7 @@
     scanAll: scanAll, scanHere: scanHere, judge: judge, nk: nk,
     idx: function () { return IDX; },
     stockPush: stockPush, stockRows: stockRows,
-    auto: function (why) { return afRun(why || '손으로'); }, autoLog: function () { return AF.log.slice(); },
+    auto: function (why) { return afRun(why || '손으로'); }, autoLog: function () { return AF.log.slice(); }, alarmTest: function () { afAlarm('🔔 알림 시험', '막히면 이렇게 뜹니다 — [확인]을 누르면 사라집니다'); },
     autoWk: afWk                                   // 시험용: 발주 웹 틀만 (mode '1' 이 아니면 F3 까지만)
   };
   /* 🧾 업체DB(계산서) → Supabase BIZ_DB (2026-11-10 홍팀장 「업체명 넣으면 사업자번호 나오게」).
