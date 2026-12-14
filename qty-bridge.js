@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-14d';
+  var QTYB_VER = '2026-12-14e';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4741,12 +4741,16 @@
       /* ⏰ 12-14 홍팀장 «마감 10분 전에는 알려줘야 된다» — 서버가 :50 에 남은 발주를 폰으로 알리니, 그 전(:46)에 한 판을 먼저 돈다. 16시 마감은 :55 에 한 번 더 */
       var dlAt = 46;
       var dlKey = ([9, 11, 13, 15].indexOf(hh) >= 0 && mm >= 46) ? k.toISOString().slice(0, 10) + '-' + hh + (hh === 15 && mm >= 55 ? 'b' : '') : '';
+      /* ⏰ 12-14 홍팀장 «마감 30분 전에는 꼭 재고 없음·당일 전체적으로 마감 임박 상품 있는지 봐야 된다» — 서버가 :30 에 남은 것을 폰으로 알리니
+         그 직전(:26)에 재고 없음 다시 보기까지 넣어 한 판을 꼭 돈다. 10시 마감은 09:30 아침 첫 판이 그 몫이다. */
+      var hfKey = (!afNightNow() && [11, 13, 15].indexOf(hh) >= 0 && mm >= 26 && mm < 46) ? k.toISOString().slice(0, 10) + '-' + hh : '';
+      var half = !!hfKey && localStorage.getItem('qtybAfHf') !== hfKey;
       var turnedOn = wasOn === '0';
       var deadline = dlKey && localStorage.getItem('qtybAfDl') !== dlKey && mm >= dlAt;
       /* 🙋 사람이 패널 버튼을 누른 지 3분 안이면 쉰다. 단 마감 판은 사람 작업이 끝나기만(마지막 버튼 1분) 기다리고 돈다 (12-08). */
       var hAge = humanAge();
-      if (hAge < HUMAN_QUIET && !(deadline && hAge >= 60000)) {
-        if (dot) dot.textContent = '🤖 사람 작업 중 — 자동은 쉬는 중 (' + Math.ceil(((deadline ? 60000 : HUMAN_QUIET) - hAge) / 1000) + '초 뒤 재개)';
+      if (hAge < HUMAN_QUIET && !((deadline || half) && hAge >= 60000)) {
+        if (dot) dot.textContent = '🤖 사람 작업 중 — 자동은 쉬는 중 (' + Math.ceil((((deadline || half) ? 60000 : HUMAN_QUIET) - hAge) / 1000) + '초 뒤 재개)';
         return;
       }
       localStorage.setItem('qtybAfOn', '1');
@@ -4768,13 +4772,14 @@
       var nightDue = night && shortN > 0 && ((+window.__QTYB_STOCKMOVE || 0) > lastTry && sinceTry >= 2 * 60000 || sinceTry >= 10 * 60000);
       /* ☀️ 밤 판 뒤 첫 낮 판(평일 09:30) — 밤새 당일에 잡아 둔 줄을 그날 날짜로 등록·이동 */
       var dayStart = !night && localStorage.getItem('qtybAfLastMode') === 'night';
-      if (fresh || cut || retry || turnedOn || deadline || kick || noneDue || nightDue || dayStart) {
+      if (fresh || cut || retry || turnedOn || deadline || half || kick || noneDue || nightDue || dayStart) {
+        if (half) { localStorage.setItem('qtybAfHf', hfKey); localStorage.setItem('qtybAfNone', '0'); }   // 이 판에 재고 없음 다시 보기를 꼭 넣는다
         if (s.sent) localStorage.setItem('qtybAfSent', s.sent);
         if (s.kick) localStorage.setItem('qtybAfKick', s.kick);
         if (dlKey) localStorage.setItem('qtybAfDl', dlKey);            // :50 이후 한 판 돌았으면 마감 몫은 끝
         localStorage.setItem('qtybAfRunning', '1');
         localStorage.setItem('qtybAfTry', String(Date.now()));
-        afRun(fresh ? '새 주문' : kick ? '수동 발주 바로 보내기' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : retry ? '막힌 판 다시' : dayStart ? '아침 첫 판' : nightDue ? '🌙 수량 다시 보기' : '재고 없음 30분');
+        afRun(fresh ? '새 주문' : kick ? '수동 발주 바로 보내기' : cut ? '끊긴 판 다시' : turnedOn ? '켜짐' : deadline ? '마감 10분 전' : half ? '마감 30분 전' : retry ? '막힌 판 다시' : dayStart ? '아침 첫 판' : nightDue ? '🌙 수량 다시 보기' : '재고 없음 30분');
       } else if (dot) dot.textContent = s.hold ?('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
     }).catch(function () {});
   }
