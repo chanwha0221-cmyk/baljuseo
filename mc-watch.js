@@ -191,7 +191,10 @@
         /* 📅 기간 지남(past)·아직 안 옴(soon)은 빼고 보낸다 (2026-11-18 — masterc 는 기간 밖엔 안 쓰는데 카탈로그엔 그 값이 떴다) */
         var spc = (Sp.rows || []).filter(function (r) { return +r.member_srl === 0 && r.active === 'Y' && +r.price > 0 && r.per !== 'past' && r.per !== 'soon'; })
           .map(function (r) { return { n: r.item, wh: r.wh, price: +r.price }; });
-        var sj = await edge({ action: 'mcspc', key: KEY, rows: spc });
+        /* 📣 업체별 특별단가는 누구·무슨 상품인지만 같이 보낸다 — 비서 «업체 연락»이 그 업체엔 변동가를 안내하지 않게 (12-14) */
+        var mem = (Sp.rows || []).filter(function (r) { return +r.member_srl && r.active === 'Y' && +r.price > 0 && r.per !== 'past' && r.per !== 'soon'; })
+          .map(function (r) { return { n: r.item, who: r.member_nick || '', vendor: r.vendor || '' }; });
+        var sj = await edge({ action: 'mcspc', key: KEY, rows: spc, mem: mem });
         if (sj && sj.ok) spcN = spc.length;
       }
     } catch (e) {}

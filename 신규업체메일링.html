@@ -179,7 +179,7 @@
         <!-- 🏢 업체명 — 제목·본문의 (업체명) 자리에 꽂는다 (홍팀장 2026-09-08) -->
         <div class="img-slot">
           <label style="font-weight:700;font-size:12.5px">🏢 업체명</label>
-          <input id="company-name" placeholder="예: 주식회사 해피드림푸드" style="font-size:13px;width:100%;box-sizing:border-box" oninput="stampSlots()">
+          <input id="company-name" placeholder="예: 주식회사 해피드림푸드" style="font-size:13px;width:100%;box-sizing:border-box" oninput="coTyped()">
           <div class="muted" id="company-hint" style="font-size:11.5px;margin-top:6px;text-align:left">제목·본문의 「(업체명)」 자리에 이 이름이 들어갑니다.</div>
         </div>
         <!-- 🙇 호칭 — 제목 「○○께」·본문 첫 인사 자리 (홍팀장 2026-10-07 「담당자님께 말고 대표님께, 호칭 바꿀 칸」). 기기에 기억 -->
@@ -713,13 +713,14 @@ async function loadAll(){
     try{ const h=localStorage.getItem('mailing_title'); if(h && $('title-name')) $('title-name').value=h; }catch(e){}
     $('tpl-note').value = fixName(SET.template_note || DEFAULT_NOTE);
     $('tpl-kakao').value = fixName(SET.template_kakao || DEFAULT_KAKAO);
-    $('tpl-ping').value = fixName(SET.template_ping || DEFAULT_PING);
+    $('tpl-ping').value = pingBase();
     { let last=''; try{ last=localStorage.getItem('mailing_ping_last')||''; }catch(e){}
       const t=pingList().find(x=>x.name===last);
       if(t){ $('tpl-ping').value=hoSlot(t.body||''); CUR_PING=t.name; } }
     /* 🔎 '무엇을 보고'는 그날 내내 같은 문장이라 이 기기에 기억해뒀다가 되살린다
        (업체명은 매번 바뀌니 기억하지 않는다 — 남아 있으면 남의 이름으로 나간다) */
-    try{ const s=localStorage.getItem('mailing_source'); if(s && $('source-text') && !$('source-text').value) $('source-text').value=s; }catch(e){}
+    /* 12-14: 이제 업체마다 자동으로 채운다 — 되살리면 앞 업체 이름이 남아 있어 안 되살린다 */
+    try{ localStorage.removeItem('mailing_source'); }catch(e){}
     /* 🔗 카탈로그 주소는 한 번 넣으면 그대로 박아둔다 (홍팀장 2026-11-03 「왜 자꾸만 초기화 되냐 한번 넣으면 링크 날아갈때까지 그냥 박아둬」).
        예전엔 이 기기에 적어두기만 하고 열 때 되살리지 않아서 새로고침마다 빈칸이었다.
        🔴 원본 = 메일설정(SET.caturl, Supabase) — 집·회사 PC 어디서 열어도 같은 주소. 없으면 이 기기 기억값.
@@ -1480,9 +1481,9 @@ function saveEdit(){
    ═══════════════════════════════════════════════════════════════════════ */
 const SLOTS=[
   {key:'company', tag:'(업체명)',  ph:/[\(\[\{<]\s*업체명\s*[\)\]\}>]/g,  input:'company-name', hint:'company-hint',
-   idle:'제목·본문의 「(업체명)」 자리에 이 이름이 들어갑니다.', miss:'⚠️ 넣을 자리가 없어요 — 제목이나 본문에 (업체명) 이라고 적어두세요.'},
-  {key:'source',  tag:'(보고온곳)', ph:/[\(\[\{<]\s*보고온곳\s*[\)\]\}>]/g, input:'source-text',  hint:'source-hint', remember:'mailing_source',
-   idle:'메일 본문 「… 상품 제안 차」·확인요청 「… 메일 드리게」 앞자리에 들어갑니다.', miss:'⚠️ 넣을 자리가 없어요 — 본문에 (보고온곳) 이라고 적어두세요.'},
+   idle:'제목·본문의 「(업체명)」 자리에 이 이름이 들어갑니다.', miss:'이 템플릿에는 업체명이 안 들어갑니다.'},
+  {key:'source',  tag:'(보고온곳)', ph:/[\(\[\{<]\s*보고온곳\s*[\)\]\}>]/g, input:'source-text',  hint:'source-hint',
+   idle:'메일 본문 「… 상품 제안 차」·확인요청 「… 메일 드리게」 앞자리에 들어갑니다.', miss:'이 템플릿에는 이 문구가 안 들어갑니다.'},
   /* 🙇 호칭 (2026-10-07 홍팀장) — 제목 「(호칭)께」·본문 「(호칭), 안녕하십니까.」. 기본 대표님, 기기에 기억. */
   {key:'title',   tag:'(호칭)',    ph:/[\(\[\{<]\s*호칭\s*[\)\]\}>]/g,    input:'title-name',   hint:'title-hint',  remember:'mailing_title',
    idle:'제목 「○○께」와 본문 첫 인사 자리에 들어갑니다.', miss:'⚠️ 넣을 자리가 없어요 — 제목이나 본문에 (호칭) 이라고 적어두세요.'},
@@ -1499,11 +1500,36 @@ function stampOne(raw){
   SLOTS.forEach(sl=>{ const v=SLOT_CUR[sl.key]; if(v) s=s.replace(sl.ph,v); });
   return s;
 }
+function coBare(n){ return String(n||'').replace(/주식회사|유한회사|농업회사법인|어업회사법인|영농조합법인|영어조합법인|\(주\)|㈜|\(유\)/g,'').replace(/\s+/g,' ').trim(); }
+/* 저장된 기본 카톡 문구에 «운영하고 계신 새벽수산 밴드 보고 …»가 박혀 있어 채울 자리로 돌린다 (12-14) */
+function pingBase(){ return hoSlot(fixName(SET.template_ping||DEFAULT_PING)).replace(/운영하고 계신 [^\n]*?보고 상품 제안 ?드리고 싶어/g,'(보고온곳)'); }
+/* 지금 고른 템플릿의 원문(태그 살아 있음) */
+function tplSrc(id){
+  if(id==='tpl-subject'||id==='tpl'){ const t=CUR_TPL?tplList().find(x=>x.name===CUR_TPL):null;
+    return id==='tpl' ? (t?hoSlot(t.body||''):MAIL_START) : hoSlot(t&&t.subject!=null?t.subject:(SET.subject||DEFAULT_SUBJECT)); }
+  if(id==='tpl-ping'){ const t=CUR_PING?pingList().find(x=>x.name===CUR_PING):null; return t?hoSlot(t.body||''):pingBase(); }
+  return null;
+}
+/* 🔴 업체가 바뀔 때 (2026-12-14 홍팀장 「툴 안에 다 있잖아, 누르면 보고 채워」 — 제목·본문은 «이라», 업체명만 «투미츠»로 남아 남의 이름으로 나갈 뻔함)
+     채울 자리(태그)가 글자로 굳어 사라졌거나 앞 업체 이름이 남아 있으면 그 칸은 고른 템플릿 원문으로 되돌린 뒤 새 업체로 채운다.
+     자리가 멀쩡하면 손으로 고친 글은 그대로 둔다. */
+function healSlots(prev){
+  ['tpl-subject','tpl','tpl-ping'].forEach(id=>{ const src=tplSrc(id), cur=SLOT_ORIG[id]; if(src==null||cur==null)return;
+    const lost=SLOTS.some(sl=>hasSlot(sl,src)&&!hasSlot(sl,cur));
+    const left=prev.length>=2&&cur.includes(prev)&&!src.includes(prev);
+    if(lost||left) SLOT_ORIG[id]=src; });
+}
+/* 목록에서 고른 업체로 «무엇을 보고»까지 한 번에. 손으로 업체명을 바꾸면 앞 업체 문구는 지운다(남의 이름 방지) */
+let SRC_AUTO='';
+function setSource(v){ const e=$('source-text'); if(e){ e.value=v; SRC_AUTO=v; } }
+function coTyped(){ const e=$('source-text'); if(SRC_AUTO&&e&&e.value===SRC_AUTO){ e.value=''; SRC_AUTO=''; } stampSlots(); }
 function stampSlots(){
   const next={};
   SLOTS.forEach(sl=>{ next[sl.key]=(($(sl.input)||{}).value||'').trim(); });
   if(SLOTS.every(sl=>next[sl.key]===(SLOT_CUR[sl.key]||''))) return;
+  const prev=coBare(SLOT_CUR.company), moved=next.company!==(SLOT_CUR.company||'');
   SLOT_FIELDS.forEach(id=>{ if($(id)) SLOT_ORIG[id]=rawOf(id); });   // 지금 값 기준으로 원본 복구
+  if(moved&&SET_OK) healSlots(prev);
   SLOT_CUR=next;                                                     // 새 값으로 갈아끼우고
   SLOT_FIELDS.forEach(id=>{ const f=$(id); if(f) f.value=stampOne(SLOT_ORIG[id]); });
   SLOTS.forEach(sl=>{
@@ -1531,11 +1557,17 @@ function rawOf(id){
   const o=SLOT_ORIG[id];
   if(o!=null && f.value===stampOne(o)) return o;                // 손 안 댔으면 원본 그대로
   let s=f.value;                                                // 꽂은 뒤 고쳤으면 글자로 되돌림
-  SLOTS.forEach(sl=>{ const v=SLOT_CUR[sl.key]; if(v) s=s.split(v).join(sl.tag); });
+  /* 긴 값부터 — 업체명을 먼저 되돌리면 «11번가에 입점하신 감자네 스토어…» 문장이 깨져 (보고온곳)을 못 찾는다 */
+  SLOTS.filter(sl=>SLOT_CUR[sl.key]).sort((x,y)=>SLOT_CUR[y.key].length-SLOT_CUR[x.key].length).forEach(sl=>{ s=s.split(SLOT_CUR[sl.key]).join(sl.tag); });
   return s;
 }
 /* 템플릿을 새로 불러온 뒤엔 태그가 되살아나 있으니 다시 꽂는다 */
-function restampCompany(){ SLOT_CUR={}; SLOT_ORIG={}; stampSlots(); }
+function restampCompany(set){
+  /* 🔴 바꿀 칸만 새 원문으로, 나머지 칸은 태그 상태로 되돌린 뒤 다시 꽂는다 — 예전엔 카톡 문구만 불러와도 제목·본문의 채울 자리가 글자로 굳었다 (12-14) */
+  if(set){ const raw={}; SLOT_FIELDS.forEach(id=>{ if($(id)) raw[id]=rawOf(id); }); Object.assign(raw,set); SLOT_CUR={}; SLOT_ORIG={}; Object.keys(raw).forEach(id=>{ $(id).value=raw[id]; }); }
+  else { SLOT_CUR={}; SLOT_ORIG={}; }
+  stampSlots();
+}
 function stampCompany(){ stampSlots(); }
 
 // ─── 템플릿 (홍팀장 2026-09-11 전면 정리) ───
@@ -1562,8 +1594,8 @@ function renderTplButtons(){
       '</span>';
   }).join('');
 }
-function loadBaseTpl(){ $('tpl-subject').value=hoSlot(SET.subject||DEFAULT_SUBJECT); $('tpl').value=MAIL_START; CUR_TPL=''; tplRemember(''); restampCompany(); renderTplButtons(); toast('기본 템플릿 불러옴'); }
-function loadNamedTpl(i){ const t=tplList()[i]; if(!t)return; if(t.subject!=null)$('tpl-subject').value=t.subject; $('tpl').value=t.body||''; CUR_TPL=t.name; tplRemember(t.name); restampCompany(); renderTplButtons(); toast('「'+t.name+'」 템플릿 불러옴'); }
+function loadBaseTpl(){ CUR_TPL=''; tplRemember(''); restampCompany({'tpl-subject':tplSrc('tpl-subject'),'tpl':tplSrc('tpl')}); renderTplButtons(); toast('기본 템플릿 불러옴'); }
+function loadNamedTpl(i){ const t=tplList()[i]; if(!t)return; CUR_TPL=t.name; tplRemember(t.name); restampCompany({'tpl-subject':tplSrc('tpl-subject'),'tpl':tplSrc('tpl')}); renderTplButtons(); toast('「'+t.name+'」 템플릿 불러옴'); }
 async function saveNamedTemplate(){
   const nm=(prompt('템플릿 이름 (같은 이름이면 덮어씁니다)', CUR_TPL||'')||'').trim();
   if(!nm) return;
@@ -1599,8 +1631,8 @@ function renderPingButtons(){
       return chip(on,'<button class="btn ghost" type="button" style="border:none;border-radius:0'+(on?';font-weight:800':'')+'" onclick="loadNamedPing('+i+')">📄 '+escTpl(t.name)+'</button>'
         +'<button class="btn ghost" type="button" title="삭제" style="border:none;border-radius:0;color:#c0392b;padding:6px 9px" onclick="deleteNamedPing('+i+',event)">✕</button>'); }).join('');
 }
-function loadBasePing(){ $('tpl-ping').value=fixName(SET.template_ping||DEFAULT_PING); CUR_PING=''; pingRemember(''); restampCompany(); renderPingButtons(); toast('기본 카톡 문구 불러옴'); }
-function loadNamedPing(i){ const t=pingList()[i]; if(!t)return; $('tpl-ping').value=t.body||''; CUR_PING=t.name; pingRemember(t.name); restampCompany(); renderPingButtons(); toast('「'+t.name+'」 카톡 템플릿 불러옴'); }
+function loadBasePing(){ CUR_PING=''; pingRemember(''); restampCompany({'tpl-ping':tplSrc('tpl-ping')}); renderPingButtons(); toast('기본 카톡 문구 불러옴'); }
+function loadNamedPing(i){ const t=pingList()[i]; if(!t)return; CUR_PING=t.name; pingRemember(t.name); restampCompany({'tpl-ping':tplSrc('tpl-ping')}); renderPingButtons(); toast('「'+t.name+'」 카톡 템플릿 불러옴'); }
 async function saveNamedPing(){
   const nm=(prompt('카톡 템플릿 이름 (같은 이름이면 덮어씁니다)', CUR_PING||'')||'').trim();
   if(!nm) return;
@@ -1621,7 +1653,7 @@ async function deleteNamedPing(i,e){
 }
 // 쪽지/카톡/확인요청 문구 저장 (which: 'note' | 'kakao' | 'ping') — 이건 예전 그대로
 async function saveTpl(which){ setStatus('저장 중…'); await setSetting('template_'+which, rawOf('tpl-'+which)); setStatus('저장됨'); toast((which==='note'?'쪽지':which==='ping'?'확인요청 카톡·문자':'카톡')+' 템플릿 저장됨'); }
-function resetTpl(which){ const def=which==='note'?DEFAULT_NOTE:(which==='ping'?DEFAULT_PING:DEFAULT_KAKAO); $('tpl-'+which).value=def; restampCompany(); toast('기본값 — 저장하려면 [저장]'); }
+function resetTpl(which){ const def=which==='note'?DEFAULT_NOTE:(which==='ping'?DEFAULT_PING:DEFAULT_KAKAO); restampCompany({['tpl-'+which]:def}); toast('기본값 — 저장하려면 [저장]'); }
 function copyText(id){ navigator.clipboard.writeText($(id).value).then(()=>toast('복사됨')); }
 
 /* ─── 📇 명함 (홍팀장 2026-09-09 "클릭하면 이미지가 복사돼서 카톡에 바로 붙는 게 제일 나이스") ───
@@ -1880,7 +1912,7 @@ document.addEventListener('click',e=>{
   /* 📱 메일주소 없고 휴대폰만 있는 곳 = 카톡 (11-19 홍팀장 「메일주소 없고 핸드폰 있으면 카톡 보내기로 연결」)
      메일 작성 화면에 업체명·휴대폰을 꽂고 카톡 문구 칸을 펼친다. 번호는 바로 복사 — 카톡 친구 추가에 붙여넣기. */
   if(k==='kakao'){ const r=ON_ROWS[+b.getAttribute('data-i')]; if(!r)return;
-    const no=mobileOf(r[2]); $('company-name').value=r[0]||''; $('q-mail').value=''; PING_MAIL='';
+    const no=mobileOf(r[2]); $('company-name').value=r[0]||''; setSource(onSrcText(r)); $('q-mail').value=''; PING_MAIL='';
     setPingPhone(r[0],r[2]); if(typeof stampSlots==='function')stampSlots();
     /* 📮 카톡 버튼 = 보낸 곳 (11-20 홍팀장 「카톡 보낸 업체로 해서 히스토리로 빠져야지」) — 발송 히스토리에 «카톡/전화»로 기록,
          몰 목록에선 보낸 곳이 빠진다(onRender). */
@@ -1889,9 +1921,9 @@ document.addEventListener('click',e=>{
     (navigator.clipboard?navigator.clipboard.writeText(no):Promise.reject()).then(()=>toast('📱 '+r[0]+' '+no+' 복사됨 — 카톡 친구 추가 후 아래 카톡 문구 복사'),()=>toast('📱 '+r[0]+' '+no)); }
   if(k==='mail'){ const r=ON_ROWS[+b.getAttribute('data-i')]; if(!r)return;
     $('form-kakao').style.display='none';
-    bgToMail([r[0],'','',1,'','',r[2],r[3]]);
-    const src=$('source-text'); if(src){ const nm=String(r[0]).replace(/주식회사|유한회사|농업회사법인|\(주\)|㈜/g,'').trim(); src.value=ON_MALLS[ON_MALL].mall+'에 입점하신 '+nm+' 스토어 보고 상품 제안드리고 싶어'; if(typeof stampSlots==='function')stampSlots(); } }
+    bgToMail([r[0],'','',1,'','',r[2],r[3]],onSrcText(r)); }
 });
+function onSrcText(r){ return ON_MALLS[ON_MALL].mall+'에 입점하신 '+coBare(r[0])+' 스토어 보고 상품 제안드리고 싶어'; }
 /* 🏷 추가 채널명 넣기 (11-20 홍팀장) — 뺀 곳 보기의 «중복: 거래처» 줄. 몰 상호가 거래처 이름과 다를 때 그 거래처에 «추가 채널명»으로 넣어
    다른 팀이 그 이름으로 중복검색해도 걸리게 한다. 보드 연결 창(ipgbridge)의 extracands → 확인창 → extraadd, 끝나면 창 닫음. */
 async function onExtra(r){
@@ -2217,19 +2249,16 @@ function bgHidRender(){
   }).join('')+'</tbody></table>';
 }
 /* ✉ 메일 쓰기 — 업체명·메일주소를 꽂고 메일 작성 탭으로 넘긴다 (기록은 홍팀장이 [기록]으로) */
-function bgToMail(r){
+function bgToMail(r,srcText){
   $('company-name').value=r[0]||'';
-  if(r[7])$('q-mail').value=r[7];
+  $('q-mail').value=r[7]||'';   // 메일 없으면 비운다 — 앞 업체 주소가 남지 않게
   PING_MAIL=String(r[7]||'').trim().toLowerCase();
   setPingPhone(r[0],r[6]);
   /* 🔎 「무엇을 보고」 = «업체명 자사몰» 로 매번 새로 쓴다 (2026-11-03 홍팀장 「'업체명' 자사몰 보고로 변경해 줘야지」).
      예전엔 칸이 비어 있을 때만 도메인으로 채워서, 앞 업체 문구(「…식품의 하늘 사이트…」)가 다음 업체 메일에 그대로 남았다.
      주식회사·(주) 는 떼고 부른다 — 「주식회사 푸드하늘 자사몰」보다 「푸드하늘 자사몰」이 자연스럽다. */
-  const src=$('source-text');
-  if(src){
-    const nm=String(r[0]||'').replace(/주식회사|유한회사|농업회사법인|영농조합법인|\(주\)|㈜/g,'').replace(/\s+/g,' ').trim();
-    if(nm)src.value='운영하고 계신 '+nm+' '+(r[3]===0?'자사몰':'스토어')+' 보고 상품 제안드리고 싶어';
-  }
+  const nm=coBare(r[0]);
+  if(srcText||nm)setSource(srcText||('운영하고 계신 '+nm+' '+(r[3]===0?'자사몰':'스토어')+' 보고 상품 제안드리고 싶어'));
   if(typeof stampSlots==='function')stampSlots();
   if(r[7]&&typeof quickCheck==='function')quickCheck();
   showSec('compose');
