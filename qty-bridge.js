@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-14a';
+  var QTYB_VER = '2026-12-14b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -1114,6 +1114,7 @@
     return fetch(useUrl(), { method: 'POST', body: fd, credentials: 'same-origin' })
       .then(function (r) { return r.text(); })
       .then(function (t) {
+        if (fields.do !== 'row') SCAN_CACHE = {};     // 12-14 수량을 건 뒤엔 긁어 둔 창고를 버린다(아래 실행 끝 주석)
         var j = null;
         try { j = JSON.parse(t); } catch (e) {}
         if (j && j.ok === false) throw new Error(j.msg || j.error || '서버가 거절했습니다');
@@ -3925,6 +3926,9 @@
           log.innerHTML = h2 || '다 걸었습니다. 다시 세는 중…';
           /* 끝나면 바로 다시 긁어 판정을 새로 낸다 — 방금 건 것이 반영된 화면을 보여 주고,
              두 번 눌러도 «할 일 없음» 이 되게 한다. */
+          /* 🔴 12-14 추어탕 등 7건: 2분 안에 긁은 창고를 재사용(SCAN_CACHE)해서, 다 잡아 놓고도 옛 숫자로
+             «잡을 수 있는데 안 잡은 것 7건» 이라며 자동이 멈췄다(12-11 09:37 도 같은 증상) → 실행 뒤엔 반드시 새로 긁는다. */
+          SCAN_CACHE = {};
           scanAll().then(function () { return loadMy(); }).then(function () {
             btn.disabled = false;
             run();
