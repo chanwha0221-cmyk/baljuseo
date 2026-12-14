@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-14c';
+  var QTYB_VER = '2026-12-14d';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4338,6 +4338,13 @@
             if (dlg.refused.length > 1 || /발주 등록되었습니다/.test(t2)) throw new Error('F4 확인창(멈춤): ' + dlg.refused.join(' / ').slice(0, 600));
             return;                                          // ⚖️ 등록 안 됨(«아니오») — res.over 들고 나가 손본다
           }
+          /* ⏰ 12-14 마감 지난 줄 — «아니오» 하고 나가서 그 줄만 재고 없음으로 빼고 나머지를 다시 넣는다. 정말 등록이 안 됐는지 잠깐 뒤 한 번 더 본다 */
+          if (dlg.refused.length === 1 && !dlg.alerts.length && /마감\s*시간이 지난 건이 있습니다/.test(lastNo)) {
+            return afSleep(1500).then(function () {
+              if (/발주 등록되었습니다|이미 등록된 건입니다/.test(msgsTxt())) throw new Error('F4 확인창(멈춤): 마감 지난 건에 «아니오» 했는데 등록됐다고 나옴 — 발주 웹 [발주 조회] 확인');
+              res.late = true;
+            });
+          }
           if (dlg.refused.length) throw new Error('F4 확인창(멈춤): ' + lastNo.slice(0, 600));
           if (dlg.alerts.length) throw new Error('F4 알림: ' + dlg.alerts.join(' / ').slice(0, 600));
           if (!/발주 등록되었습니다|이미 등록된 건입니다/.test(t2)) throw new Error('F4 결과 확인 못 함: ' + t2.slice(0, 600));
@@ -4484,7 +4491,7 @@
   }
   function afRunGo(why, mode, step, n) {
     afWatchStart();
-    LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
+    AF.late = null; LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
     var night = afNightNow();
     AF_NIGHT = night; AF_DAYTAB = night ? afNightTab() : '';
     try { localStorage.setItem('qtybAfLastMode', night ? 'night' : 'day'); } catch (e) {}
@@ -4512,12 +4519,13 @@
        F4 확인창에 뜬 상품마다: ① 넉넉·수량 웹에 없는 상품(발주 웹이 말하는 «수량 관리 안 하는 상품») → 그대로 등록
        ② 열려 있고 잔여가 있으면 모자란 만큼 더 잡기 ③ 못 잡은 몫은 그 상품 줄을 재고 없음으로 내리고 다음 판 «재고 없음 다시 보기»를 당겨
        (그 버튼이 대기·증량을 건다) → 당일을 다시 읽어 한 번 더 F3·F4. 두 번째에도 같은 경고면 그때 멈춘다. */
-    function regRound(tryN, overOk) {
+    function regRound(tryN, overOk, skipLate) {
       step = '당일 읽기';
-      return sheetPost('autorows', [], null, 60000).then(function (j) { return regGo(j, tryN, overOk || {}); });
+      return sheetPost('autorows', [], null, 60000).then(function (j) { return regGo(j, tryN, overOk || {}, !!skipLate); });
     }
-    function regGo(j, tryN, overOk) {
+    function regGo(j, tryN, overOk, skipLate) {
       var rows = (j && j.rows) || [];
+      if (skipLate) rows = rows.filter(function (r) { return !afLateItem(r.k); });   // ⏰ 재고 없음으로 못 내렸어도 나머지는 등록한다
       n.rows = rows.length;
       if (j && j.manual) { n.manual = j.manual; afSay('✋ 손으로 발주 웹에 보낸 ' + j.manual + '줄은 건너뜀(「오늘 시트로 이동」이 옮김)'); }
       if (!rows.length) return { nothing: true };
@@ -4545,7 +4553,16 @@
           return afFixOver(w.over).then(function (fx) {
             n.over = fx.msg;
             afSay('⚖️ ' + fx.msg);
-            return regRound(tryN + 1, fx.ok);
+            return regRound(tryN + 1, fx.ok, skipLate);
+          });
+        }
+        if (w.late && !w.done) {                            // ⏰ 마감 지난 줄만 빼고 나머지 다시
+          if (skipLate) throw new Error('F4 확인창(멈춤): 마감 지난 줄을 뺐는데도 «마감시간이 지난 건이 있습니다» 가 또 뜸 — 발주 웹과 수량 웹 마감시각이 다른 상품이 있습니다');
+          step = '마감 지난 줄 빼기';
+          return afLateOut(rows, j.manual).then(function (lt) {
+            AF.late = lt;
+            afSay('⏰ 마감 지나 뺌: ' + afLateText(lt));
+            return regRound(tryN, overOk, true);
           });
         }
         if (!w.done) return { f3only: true, w: w };
@@ -4579,10 +4596,11 @@
       }
       var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
+      if (AF.late) msg += ' · ⏰ 마감 지나 못 보냄: ' + afLateText(AF.late);
       msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + (n.over ? '⚖️ ' + n.over + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
       afSay('✅ ' + msg);
       try { localStorage.removeItem('qtybAlarmSig'); } catch (e) {}
-      return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n });
+      return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n, late: afLateNew(AF.late), reg: n.moved || 0 }).then(function (s) { afLateTold(AF.late, s); });
     }, function (e) {
       var msg = (e && e.message) || String(e);
       if (e && e.stopped) {                                   // ⏹ 사람이 껐다 — 막힘 아님, 어디서 멈췄는지만 남긴다
@@ -4593,7 +4611,7 @@
       if (n.over) msg = '⚖️ ' + n.over + ' · ' + msg;
       afSay('⛔ ' + step + ' — ' + msg);
       try { msg = afFailAlarm(step, msg); } catch (x) {}
-      return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n }).catch(function () {});
+      return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n, late: afLateNew(AF.late) }).then(function (s) { afLateTold(AF.late, s); }).catch(function () {});
     }).then(function () {
       sheetPost('autoidle', [], null, 30000).catch(function () {});   // 🔒 12-08 「자동 발주 넣는 중」 표시 지우기(사람 「🚚 발주 웹으로 보내기」 다시 열림)
       AF_NIGHT = false; AF_DAYTAB = '';
@@ -4631,6 +4649,64 @@
         try { localStorage.setItem('qtybAfNone', '0'); } catch (e) {}   // 다음 판 맨 앞 «재고 없음 다시 보기»가 대기·증량을 건다
       });
     }).then(function () { return { ok: ok, msg: '잡은 수량 초과 ' + over.length + '건: ' + log.join(' · ') }; });
+  }
+  /* ⏰ 12-14 홍팀장 「그걸 재고 없음으로 보내고 나머지는 발주 넣고 알림에 영성꺼 못 보냈다고 알려주면 되잖아, 왜 다 멈추는데」
+     (10:24 에 들어온 10시 마감 구운계란 1줄 때문에 35줄이 통째로 멈춤 — 넉넉·이미 잡은 상품은 대조가 마감을 안 본다)
+     발주 웹 F4 가 «마감시간이 지난 건» 을 말했을 때만 돈다. 어느 줄인지는 수량 웹 발주마감으로 찾는다. */
+  function afLateItem(k) {                                       // 당일 줄(E:N)에서 마감 지난 상품 — 없으면 null
+    var parts = String(String(k).split('\t')[5] || '').split(' / ');
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim(); if (!p) continue;
+      var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);   // 웹앱 qtyMoveOut_ 와 같은 셈
+      var nm = m ? m[1].trim() : p, row = IDX && IDX[nk(nm)], ml = row ? minsLeft(dlHour(row.dlRaw)) : null;
+      if (ml != null && ml < 0) return { name: nm, dl: dlHour(row.dlRaw) };
+    }
+    return null;
+  }
+  function afLateOut(rows, manual) {
+    return (haveIdx() ? Promise.resolve() : scanAll()).then(function () {
+      var list = [], outs = {};
+      rows.forEach(function (r) {
+        var it = afLateItem(r.k); if (!it) return;
+        var c = String(r.k).split('\t'), q = 0;
+        String(c[5]).split(' / ').forEach(function (p) {
+          p = p.trim();
+          var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);
+          if ((m ? m[1].trim() : p) === it.name) q += m ? +m[2] : 1;
+        });
+        list.push({ k: r.k, v: (c[1] || c[0] || '').trim(), n: it.name, q: q, dl: it.dl, out: 0 });
+        outs[it.name] = (outs[it.name] || 0) + q;
+      });
+      if (!list.length) throw new Error('F4 확인창(멈춤): 마감시간이 지난 건이 있다는데 어느 상품인지 못 찾았습니다 — 당일 시트 확인');
+      /* 손으로 발주 웹에 보낸 줄이 당일에 남아 있으면, 같은 상품은 내리지 않는다(이미 등록한 줄이 대신 내려갈 수 있다) — 등록에서만 뺀다 */
+      var guard = manual ? sheetPost('tally', [], { tab: '당일' }, 60000).then(function (t) {
+        if (!t || !t.ok) throw new Error('당일 다시 세기 실패');
+        var sum = {}; (t.rows || []).forEach(function (x) { sum[nk(x.name)] = x.qty; });
+        Object.keys(outs).forEach(function (nm) { if (sum[nk(nm)] !== outs[nm]) delete outs[nm]; });
+      }) : Promise.resolve();
+      return guard.then(function () {
+        var send = Object.keys(outs).map(function (nm) { return { name: nm, qty: outs[nm] }; });
+        if (!send.length) return;
+        return sheetPost('out', send, null, 120000).then(function (r) {
+          if (!r || !r.ok) throw new Error((r && r.error) || '응답 없음');
+          var done = {}; (r.done || []).forEach(function (d) { done[d.name] = 1; });
+          list.forEach(function (x) { if (done[x.n]) x.out = 1; });
+        });
+      }).catch(function (e) { afSay('⏰ 재고 없음으로 못 내림(당일에 남김) — ' + ((e && e.message) || e)); }).then(function () { return list; });
+    });
+  }
+  function afLateText(l) { return (l || []).map(function (x) { return x.v + ' ' + x.n + ' ' + x.q + '개(' + x.dl + '시 마감, ' + (x.out ? '재고 없음으로' : '당일에 남음') + ')'; }).join(', '); }
+  /* 같은 줄은 하루 한 번만 알린다 */
+  function afLateSeen() { var o = null; try { o = JSON.parse(localStorage.getItem('qtybAfLateTold') || 'null'); } catch (e) {} var d = afKst().toISOString().slice(0, 10); return o && o.d === d ? o : { d: d, k: [] }; }
+  function afLateNew(l) {
+    var seen = afLateSeen().k;
+    return (l || []).filter(function (x) { return seen.indexOf(x.k) < 0; }).map(function (x) { return { v: x.v, n: x.n, q: x.q, dl: x.dl, out: x.out }; });
+  }
+  function afLateTold(l, s) {
+    var nw = afLateNew(l); if (!nw.length || !s || !s.ok) return;
+    var o = afLateSeen(); l.forEach(function (x) { if (o.k.indexOf(x.k) < 0) o.k.push(x.k); });
+    try { localStorage.setItem('qtybAfLateTold', JSON.stringify(o)); } catch (e) {}
+    afAlarm('⏰ 마감 지나 못 보낸 발주 ' + nw.length + '건', afLateText(nw));
   }
   function afTick() {
     /* 💓 업무 시간 밖(09:30 전 등)에도 «살아 있음» 은 찍는다 (12-09 — 아침에 판을 안 도니 표시가 끊겨
