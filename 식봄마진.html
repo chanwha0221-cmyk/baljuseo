@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.8</title>
+<title>식봄 마진판 v1.9</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -152,8 +152,11 @@ tr.loss{background:var(--bad-soft)}
       <label class="up" for="bulk">① 판매가 일괄 수정 양식 넣기<input id="bulk" type="file" accept=".xlsx"></label>
       <button class="btn" id="b-fix" disabled>② 역마진 수정</button>
       <button class="btn" id="b-out" disabled>③ 최종 파일 생성</button>
+      <button class="btn" id="b-re" disabled>④ 🔄 마진율 다시 뽑기</button>
       <span class="msg" id="b-msg">식봄 [판매가 일괄 수정]에서 받은 양식 파일을 넣어 주세요.</span>
     </div>
+    <div class="note" id="b-res" hidden></div>
+    <div class="note"><div><b>④ 마진율 다시 뽑기</b> 식봄에 파일을 올린 뒤 누르면 바뀐 판매가와 최신 원가로 마진율을 다시 계산하고 저장합니다. 파일 없이 누르면 원가만 새로 받아 계산합니다.</div></div>
     <div id="b-list"></div>
   </div>
   <!-- 🚫 품절 적용 파일 → 식봄 「상품 일괄 수정」 양식 (2026-11-08 홍팀장 「상품 전체 리스트 파일을 주면 품절 상품 적용 파일을 만들어,
@@ -280,7 +283,7 @@ function render(){
   }).join('')||'<tr><td colspan="7" style="text-align:center;color:var(--sub)">조건에 맞는 상품이 없습니다.</td></tr>';
   document.querySelectorAll('th button').forEach(b=>{ if(b.dataset.k===st.k) b.dataset.dir=st.dir>0?'↑':'↓'; else delete b.dataset.dir; });
   const d=t=>t?new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
-  $('src').innerHTML='<b>데이터</b> 식봄 목록 '+esc(LIST.file||'')+' ('+d(LIST.at)+' 저장) · masterc 원가 '+d(MCAT)+' 딸깍 기준 '+Object.keys(MC).length.toLocaleString()+'개';
+  $('src').innerHTML='<b>데이터</b> 식봄 목록 '+esc(LIST.file||'')+' ('+d(LIST.at)+' 저장)'+(LIST.priceAt?' · 판매가 일괄 수정 반영 '+d(LIST.priceAt):'')+' · masterc 원가 '+d(MCAT)+' 딸깍 기준 '+Object.keys(MC).length.toLocaleString()+'개';
 }
 function chips(){
   const whs=[...new Set(ROWS.map(x=>x.wh))].filter(Boolean);
@@ -288,11 +291,14 @@ function chips(){
 }
 function all(){ compute(); chips(); render(); soldPanel(); if(typeof BULK!=="undefined"&&BULK) bulkList(); if(NB.wh) nbRender(); else nbChips(); }
 
+function useMc(mc){
+  MCAT=mc.at||0; MC={}; MCROWS=mc.rows||[];
+  MCROWS.forEach(r=>{ const c=Number(r.cost)||0; if(r.n&&c>0) MC[key(r.n)]={n:r.n,cost:c}; });
+}
 async function boot(){
   try{
     const [ms,mc,cat]=await Promise.all([sb('mailset',{}),sb('mcget',{full:1}),sb('catalog',{}).catch(()=>null)]);
-    MCAT=mc.at||0; MC={}; MCROWS=mc.rows||[];
-    (mc.rows||[]).forEach(r=>{ const c=Number(r.cost)||0; if(r.n&&c>0) MC[key(r.n)]={n:r.n,cost:c}; });
+    useMc(mc);
     if(cat){
       const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
       STK={list:{},day:{},z:new Set((cat.qtyZ||[]).map(key)),d:{},spec:{}};
@@ -310,7 +316,7 @@ async function boot(){
     if(!LIST||!LIST.rows||!LIST.rows.length){ LIST={at:Date.now(),file:'식봄 상품리스트 2026-11-03',rows:SEED}; await saveKey('sikbom_list',LIST); }
     let mapNew=false; for(const k in SEED_MAP) if(MAP[k]===undefined){ MAP[k]=SEED_MAP[k]; mapNew=true; }
     if(mapNew) await saveKey('sikbom_map',MAP);
-    all();
+    all(); $('b-re').disabled=false;
   }catch(e){ $('err').hidden=false; $('err').textContent=e.message; }
 }
 
@@ -400,11 +406,12 @@ $('bulk').addEventListener('change',async e=>{
       rows.push({r,code,n,list:Number(cellTxt(xml,'D'+r))||0,tier,sell,wt:cellTxt(xml,'G'+r).trim().toLowerCase()==='y'});
     }
     if(!rows.length) throw new Error('양식에 상품이 한 줄도 없습니다.');
-    BULK={name:f.name,zip,sheetPath,xml,rows,fixed:false};
+    BULK={name:f.name,zip,sheetPath,xml,rows,fixed:false,made:null};
+    $('b-re').disabled=!LIST; $('b-res').hidden=true;
     $('b-fix').disabled=false; $('b-out').disabled=true;
     $('b-msg').textContent=f.name+' — '+rows.length+'개 상품을 읽었습니다. [② 역마진 수정]을 눌러 주세요.';
     bulkList();
-  }catch(err){ BULK=null; $('b-fix').disabled=true; $('b-out').disabled=true; $('b-msg').textContent=err.message; $('b-list').innerHTML=''; }
+  }catch(err){ BULK=null; $('b-fix').disabled=true; $('b-out').disabled=true; $('b-re').disabled=!LIST; $('b-msg').textContent=err.message; $('b-list').innerHTML=''; }
   e.target.value='';
 });
 function bulkPlan(){
@@ -435,9 +442,10 @@ function bulkList(){
 }
 $('b-fix').addEventListener('click',()=>{
   if(!BULK) return;
-  BULK.fixed=true; bulkList();
+  BULK.fixed=true; BULK.made=null; bulkList();
   const n=BULK.rows.filter(x=>x.np!=null).length;
   $('b-out').disabled=!n;
+  $('b-re').disabled=!!n||!LIST;   // 올릴 게 있으면 ③ 파일을 만든 뒤에만 — 안 만든 값이 표에 들어가지 않게
   $('b-msg').textContent=n?n+'개 상품 판매가를 올립니다. 확인하고 [③ 최종 파일 생성]을 눌러 주세요.':'올릴 상품이 없습니다.';
 });
 $('b-out').addEventListener('click',async()=>{
@@ -452,8 +460,55 @@ $('b-out').addEventListener('click',async()=>{
     a.download=BULK.name.replace(/\.xlsx$/i,'')+'_역마진수정_'+d+'.xlsx';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
     BULK.zip.file(BULK.sheetPath,BULK.xml);   // 원본으로 되돌려 둔다 — 다시 눌러도 같은 결과
-    $('b-msg').textContent='파일을 만들었습니다 ('+ch.length+'개 수정) — 식봄 [판매가 일괄 수정]에 그대로 올리면 됩니다.';
+    BULK.made=new Map(ch.map(x=>[x.r,x.np]));   // 파일에 실제로 넣은 값 — ④ 가 이 값을 쓴다
+    $('b-re').disabled=false;
+    $('b-msg').textContent='파일을 만들었습니다 ('+ch.length+'개 수정) — 식봄 [판매가 일괄 수정]에 올린 뒤 [④ 마진율 다시 뽑기]를 눌러 주세요.';
   }catch(err){ $('b-msg').textContent='파일을 만들지 못했습니다: '+err.message; }
+});
+/* ══ 🔄 마진율 다시 뽑기 (2026-12-15 홍팀장 「판매가 일괄 수정 한 이후에 마진율을 다시 보고 싶다」) ══
+   마진표 판매가는 저장된 식봄 목록(sikbom_list)에서 온다 → 파일을 만들어도 표는 옛 판매가였다.
+   ① 넣은 파일의 판매가(③ 을 만들었으면 올린 값)를 목록에 반영 ② masterc 원가를 다시 받아 ③ 표·합계를 새로 계산.
+   🔴 저장은 서버의 지금 목록을 다시 읽어 «판매가만» 바꾼다 — 상품 줄은 늘리지도 줄이지도 않는다. 읽기 실패면 저장하지 않는다. */
+function within(p,ms){ let t; return Promise.race([p,new Promise((_,no)=>{ t=setTimeout(()=>no(new Error('서버 응답이 늦습니다. 잠시 후 다시 눌러 주세요.')),ms); })]).finally(()=>clearTimeout(t)); }
+function margSum(){
+  const v=ROWS.filter(x=>x.on&&x.c!=null&&x.p>0), p=v.reduce((a,x)=>a+x.p,0);
+  return {n:v.length,rate:p?v.reduce((a,x)=>a+x.m,0)/p:0,low:v.filter(x=>x.r<MIN_RATE)};
+}
+$('b-re').addEventListener('click',async()=>{
+  const b=$('b-re'); if(b.disabled||!LIST) return;
+  const src=BULK, ids=['b-re','b-fix','b-out','bulk','file'], was=ids.map(i=>$(i).disabled);
+  ids.forEach(i=>{ $(i).disabled=true; }); $('b-msg').textContent='판매가와 원가를 다시 받아 계산하는 중입니다…';
+  let done=false;
+  try{
+    const [ms,mc]=await within(Promise.all([sb('mailset',{}),sb('mcget',{full:1})]),45000);
+    if(!(mc.rows||[]).some(r=>r.n&&Number(r.cost)>0)) throw new Error('masterc 원가가 비어 있습니다. masterc 에서 [📤 상시 보내기] 딸깍을 한 번 해 주세요.');
+    let cur=null; try{ cur=JSON.parse((ms.set||{}).sikbom_list||'null'); }catch(e){}
+    if(!cur||!cur.rows||!cur.rows.length) throw new Error('저장된 식봄 목록을 못 읽었습니다. 새로고침 후 다시 눌러 주세요.');
+    const before=margSum(); let changed=0, miss=[];
+    if(src){
+      const byCode=new Map(), byName=new Map();
+      cur.rows.forEach((r,i)=>{ byCode.set(String(r[0]),i); byName.set(key(r[1]),i); });
+      const rows=cur.rows.map(r=>r.slice());
+      src.rows.forEach(x=>{
+        const p=(src.made&&src.made.get(x.r))||x.sell; if(!(p>0)) return;
+        const i=x.code&&byCode.has(x.code)?byCode.get(x.code):byName.get(key(x.n));
+        if(i===undefined){ miss.push(x.n); return; }
+        if(+rows[i][2]!==p){ rows[i][2]=p; changed++; }
+      });
+      if(changed){ cur=Object.assign({},cur,{rows,priceAt:Date.now()}); await within(saveKey('sikbom_list',cur),30000); }
+    }
+    LIST=cur; useMc(mc);
+    BULK=null; $('b-list').innerHTML=''; done=true;
+    all();
+    const now=margSum();
+    $('b-res').hidden=false;
+    $('b-res').innerHTML='<div><b>마진율 '+pct(before.rate)+' → '+pct(now.rate)+'</b> (판매중 '+now.n+'개, 합계 기준) · 판매가 바뀐 상품 '+changed+'개</div>'
+      +'<div>'+(now.low.length?'<b class="neg">아직 12% 미만 '+now.low.length+'개</b> '+now.low.map(x=>esc(x.n)+' '+pct(x.r)).join(' · '):'12% 미만인 상품이 없습니다.')+'</div>'
+      +(miss.length?'<div><b>마진표에 없는 상품 '+miss.length+'개</b> '+miss.map(esc).join(' · ')+' — 「새 식봄 상품 엑셀 올리기」로 목록을 먼저 바꿔 주세요.</div>':'');
+    $('b-msg').textContent=src?'마진율을 다시 뽑았습니다. 아래 표도 새 값입니다.':'최신 원가로 다시 계산했습니다. 판매가는 저장된 값 그대로입니다.';
+  }catch(err){ $('b-msg').textContent='다시 뽑지 못했습니다: '+err.message; }
+  ids.forEach((i,k)=>{ $(i).disabled=was[k]; });
+  if(done){ $('b-fix').disabled=true; $('b-out').disabled=true; }
 });
 /* ══ 🚫 품절 적용 (상품 일괄 수정 양식) ══════════════════════════════════════
    양식 = 식봄 「상품 일괄 수정」 다운로드. 5행 머리글(상품 고유키·상품코드·…·상품명(F)·…·판매여부(AB)), 7행부터 상품, 칸은 inlineStr.
