@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-14e';
+  var QTYB_VER = '2026-12-15a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -32,6 +32,8 @@
   var SEND_DONE = null;  // { at, lines, units, miss, errs } — 🚫 재고 없음으로 이동 결과
   /* 🧾 12-11 마지막 대조 판정(자동이 멈출 때 «어느 상품이 왜» 를 남기려고) · 🌙 밤 판 표시·기준 날짜 덮기 */
   var LAST_HITS = [], AF_NIGHT = false, AF_DAYTAB = '';
+  /* ⏱ 12-15 대조(run)가 몇 번 시작했고 몇 번 끝났나 — 자동이 «새 판정이 그려진 뒤» 에만 버튼을 누르게 */
+  var RUN_BEG = 0, RUN_END = 0, RUN_ERR = null;
   try {
     var oldPanel = document.getElementById('qtyb-panel'); if (oldPanel) oldPanel.remove();
     var oldCss = document.getElementById('qtyb-css'); if (oldCss) oldCss.remove();
@@ -3594,6 +3596,12 @@
   }
 
   function run() {
+    RUN_BEG++; RUN_ERR = null;
+    var p;
+    try { p = Promise.resolve(runGo()); } catch (e) { p = Promise.reject(e); }
+    return p.then(function (r) { RUN_END++; return r; }, function (e) { RUN_ERR = e; RUN_END++; throw e; });
+  }
+  function runGo() {
     var wm = parseInt(el('qtyb-wm').value, 10);
     WAIT_MAX = isNaN(wm) ? 5 : wm;
     try { if (el('qtyb-soff')) localStorage.setItem('qtyb_sumae_off', el('qtyb-soff').value || ''); } catch (e) {}
@@ -3919,7 +3927,7 @@
             + (skip.length ? ' · ' + skip.length + '건 건너뜀' : '')
             + (bad.length ? ' · ' + bad.length + '건 실패' : '');
           /* ✅ 눌렀다는 표시를 다음 대조까지 남긴다 — 바로 아래 scanAll 이 화면을 새로 그려도 안 지워진다 */
-          RUN_DONE = { at: Date.now(), ok: ok, skip: skip.length, bad: bad.length, skipList: skip.slice() };
+          RUN_DONE = { at: Date.now(), ok: ok, skip: skip.length, bad: bad.length, skipList: skip.slice(), badList: bad.slice() };
           var h2 = '';
           if (bad.length)  h2 += '<b style="color:#b91c1c">안 된 것</b><br>' + bad.map(esc).join('<br>');
           if (skip.length) h2 += (h2 ? '<br><br>' : '') + '<b>건너뛴 것</b> — 이미 되어 있어 다시 걸지 않았습니다<br>' + skip.map(esc).join('<br>');
@@ -4115,7 +4123,8 @@
        ① [📄 가져오기_당일] → ② [🚀 판정대로 실행] → ③ [🚫 재고 없음으로 이동]  (사람이 누르는 버튼 그대로, 확인창만 대신 답함)
        ④ 상설 웹앱 autorows 로 당일 E:N 읽기 → ⑤ 발주 웹(wk.php)을 숨은 틀에 띄워 붙여넣기 → F3 → 이상 없으면 F4
        ⑥ 등록된 줄만 오늘 날짜 탭으로(automove — 「➡️ 오늘 시트로 이동」 과 같은 처리: 10칸→9칸·원가·마진 색)
-     하나라도 막히면 그 자리에서 멈추고 서버에 «멈춤»을 적는다(AUTOFLOW_HOLD → 폰 알림). 사람이 풀 때까지 다시 안 돈다.
+     막히면 서버에 «멈춤»을 적고(AUTOFLOW_HOLD → 폰 알림) 10분마다 다시 시도한다.
+     12-15 «잡을 수 있는데 안 잡힌 것» 은 한 번 더 잡고, 그래도 안 되면 그 상품 줄만 당일에 남기고 나머지는 등록까지 간다.
      스위치 = 서버 AUTOFLOW_ON ('0' 꺼짐 / 'f3' 발주체크까지만 / '1' 등록까지). 홍팀장 브라우저(qtybStockOn)에서만 돈다. */
   var AF = { busy: false, log: [] };
   function afSay(t) { AF.log.push(hhmm() + ' ' + t); if (AF.log.length > 40) AF.log.shift(); try { console.log('[자동 발주] ' + t); } catch (e) {} var s = el('qtyb-af'); if (s) s.textContent = '🤖 ' + hhmm() + ' ' + t; }
@@ -4165,6 +4174,21 @@
       return (h.raw || r.name) + ' (필요 ' + h.need + ' · 잡은 ' + h.mine + ' − 나감 ' + h.used + ' · 창고 잔여 ' + r.left + (r.locked ? ' 잠김' : '') + ' → 잡기 ' + h.set + ')';
     });
   }
+  /* ✋ 12-15 홍팀장 «다시 잡던가 그것만 남기고 진행을 하면 되잖아» — 한 번 더 잡아도 안 잡힌 상품. 이 상품이 든 당일 줄은 등록에서 뺀다 */
+  function afHeldHits() { return (LAST_HITS || []).filter(function (h) { return h && h.set > 0; }); }
+  function afHeldMap(hs) {
+    var m = {};
+    hs.forEach(function (h) { m[h.row.key] = 1; if (h.raw) m[nk(h.raw)] = 1; });
+    return m;
+  }
+  function afHeldLine(k, held) {                                 // 당일 줄(E:N)에 안 잡힌 상품이 들어 있나
+    return String(String(k).split('\t')[5] || '').split(' / ').some(function (p) {
+      p = p.trim(); if (!p) return false;
+      var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);   // afLateItem 과 같은 셈
+      var nm = m ? m[1].trim() : p;
+      return !!held[nk(nm)] || ALIAS.some(function (a) { return a.hit(nm) && held[nk(a.to)]; });   // 연어·홍어는 대표 줄로
+    });
+  }
   /* 확인창·알림창을 대신 받는다 — answer(msg) 가 true/false 를 정한다. 받은 글은 전부 남긴다. */
   function afDialogs(w, answer) {
     var oc = w.confirm, oa = w.alert, got = { confirms: [], alerts: [], refused: [] };
@@ -4204,30 +4228,58 @@
     var dlg = afDialogs(window, function (m) {
       if (/^수량 웹에 실제로 겁니다/.test(m)) return true;
       if (/「재고 없음」 으로 내립니다/.test(m)) return true;
-      return false;                                         // «잡을 수 있는데 안 잡은 것» 등 나머지는 전부 멈춤
+      /* 12-15 한 번 더 잡아 본 뒤(out.held)에만 «예» — 내려가는 건 못 채운 몫(hole)뿐이고, 안 잡힌 상품 줄은 당일에 남겨 등록에서 뺀다 */
+      if (/^아직 «잡을 수 있는데 안 잡은 것»/.test(m)) return !!(out.held && out.held.length);
+      return false;                                         // 나머지는 전부 멈춤
     });
-    var out = { dlg: dlg };
+    var out = { dlg: dlg, held: [] };
+    /* 🔴 12-15 10:56·11:20 : [가져오기] 버튼은 시트·창고만 읽으면 풀리고 판정(run)은 그 뒤에 그려진다. 버튼만 보고 넘어가서
+       10:56 엔 «지난 판 화면» 의 [판정대로 실행] 을 눌렀고(이번 판 오징어·굴비는 안 잡힌 채 멈춤), 11:20 엔 실행을 통째로 건너뛰었다.
+       → 판정이 다 그려질 때까지(RUN_END = RUN_BEG) 기다린다. 판정이 없으면 그냥 넘어가지 않고 멈춘다. */
+    var drawn = function () { return RUN_END === RUN_BEG; };
+    var needDraw = function () {
+      if (RUN_ERR) throw new Error('대조가 중간에 끊겼습니다 — ' + (RUN_ERR.message || RUN_ERR));
+      if (!el('qtyb-send')) throw new Error('대조 결과가 안 나왔습니다 — ' + ((el('qtyb-out') || {}).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200));
+    };
+    /* 🚀 판정대로 실행 한 번 → 다시 긁어 새 판정이 그려질 때까지 */
+    var runOnce = function () {
+      var rb = el('qtyb-run'), t1 = Date.now(), c0 = dlg.confirms.length;
+      rb.click();
+      if (dlg.confirms.length === c0) throw new Error('판정대로 실행 확인창이 안 떴습니다');
+      return afWait(function () { return RUN_DONE && RUN_DONE.at >= t1 && drawn() && !document.querySelector('#qtyb-run[disabled]') && !el('qtyb-sheet').disabled; }, 600000, 800)
+        .then(function () {
+          if (RUN_DONE && RUN_DONE.cut && AF.runCut) {
+            var c = AF.runCut;
+            throw afStopErr('수량 웹에 ' + c.done + '/' + c.total + '건 걸고 멈춤 — 건 것: ' + (c.list.join(', ') || '없음') + ' · 재고 없음 이동·발주 웹은 안 했고 당일 시트 그대로', '판정대로 실행');
+          }
+          needDraw();
+          out.run = { ok: ((out.run && out.run.ok) || 0) + RUN_DONE.ok, skip: RUN_DONE.skip, bad: RUN_DONE.bad, badList: RUN_DONE.badList || [], skipList: RUN_DONE.skipList || [] };
+        });
+    };
     return afGate('당일 읽고 대조', '아무것도 안 했습니다 — 당일 시트·수량 웹 그대로').then(function () {
       var b = el('qtyb-sheet'), t0 = Date.now();
       b.click();
-      return afWait(function () { return !el('qtyb-sheet').disabled && Date.now() - t0 > 800; }, 240000, 400, '당일 읽고 대조하던 중 — 수량 웹엔 아무것도 안 걸었고 당일 시트 그대로');
+      return afWait(function () { return !el('qtyb-sheet').disabled && drawn() && Date.now() - t0 > 800; }, 240000, 400, '당일 읽고 대조하던 중 — 수량 웹엔 아무것도 안 걸었고 당일 시트 그대로');
     }).then(function () {
       if (dlg.alerts.length) throw new Error('대조 중 알림: ' + dlg.alerts.join(' / '));
       if (/가져올 주문이 없습니다/.test((el('qtyb-out') || {}).textContent || '')) { out.empty = true; return; }
+      needDraw();
       var rb = el('qtyb-run');
-      if (rb && !rb.disabled) return afGate('판정대로 실행', '대조만 했습니다 — 수량 웹엔 아무것도 안 걸었고 당일 시트 그대로').then(function () {
+      if (rb && !rb.disabled) return afGate('판정대로 실행', '대조만 했습니다 — 수량 웹엔 아무것도 안 걸었고 당일 시트 그대로').then(runOnce).then(function () {
+        if (!afHeldHits().length && !out.run.bad) return;
         rb = el('qtyb-run');
-        var t1 = Date.now(); rb.click();
-        if (!dlg.confirms.length) throw new Error('판정대로 실행 확인창이 안 떴습니다');
-        return afWait(function () { return RUN_DONE && RUN_DONE.at >= t1 && !document.querySelector('#qtyb-run[disabled]') && !el('qtyb-sheet').disabled; }, 600000, 800)
-          .then(function () {
-            if (RUN_DONE && RUN_DONE.cut && AF.runCut) {
-              var c = AF.runCut;
-              throw afStopErr('수량 웹에 ' + c.done + '/' + c.total + '건 걸고 멈춤 — 건 것: ' + (c.list.join(', ') || '없음') + ' · 재고 없음 이동·발주 웹은 안 했고 당일 시트 그대로', '판정대로 실행');
-            }
-            return afSleep(1500);
-          })
-          .then(function () { out.run = RUN_DONE; if (RUN_DONE.bad) throw new Error('수량 웹에 못 건 것 ' + RUN_DONE.bad + '건 — ' + ((el('qtyb-runlog') || {}).textContent || '').slice(0, 300)); });
+        if (!rb || rb.disabled) return;
+        afSay('🔁 안 잡힌 것 ' + afHeldHits().length + '건 — 한 번 더 잡는 중');
+        return afGate('안 잡힌 것 다시 잡기', '수량 웹에 판정대로 걸었습니다 — 재고 없음 이동·발주 웹은 안 했고 당일 시트 그대로').then(runOnce);
+      }).then(function () {
+        /* 못 잡은 상품은 남기고 간다. 잡기 말고 다른 것(사용·대기·증량)이 실패했으면 예전처럼 멈춘다 */
+        var other = out.run.badList.filter(function (x) { return !/^· \[잡기\]/.test(x); });
+        if (other.length) throw new Error('수량 웹에 못 건 것 ' + other.length + '건 — ' + other.join(' ').slice(0, 300));
+        out.held = afHeldHits();
+        if (out.held.length) {
+          out.heldWhy = afSetList().join(' / ') + (out.run.badList.length ? ' · 실패: ' + out.run.badList.join(' ') : '');
+          afSay('✋ 안 잡혀 당일에 남김: ' + out.heldWhy.slice(0, 300));
+        }
       });
     }).then(function () {
       if (out.empty) return;
@@ -4491,6 +4543,7 @@
   }
   function afRunGo(why, mode, step, n) {
     afWatchStart();
+    var HELD = null, heldHits = [];                                            // ✋ 12-15 안 잡혀 당일에 남기는 상품
     AF.late = null; LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
     var night = afNightNow();
     AF_NIGHT = night; AF_DAYTAB = night ? afNightTab() : '';
@@ -4526,6 +4579,7 @@
     function regGo(j, tryN, overOk, skipLate) {
       var rows = (j && j.rows) || [];
       if (skipLate) rows = rows.filter(function (r) { return !afLateItem(r.k); });   // ⏰ 재고 없음으로 못 내렸어도 나머지는 등록한다
+      if (HELD) { var all = rows.length; rows = rows.filter(function (r) { return !afHeldLine(r.k, HELD); }); n.heldRows = all - rows.length; }   // ✋ 안 잡힌 상품 줄은 당일에 남긴다
       n.rows = rows.length;
       if (j && j.manual) { n.manual = j.manual; afSay('✋ 손으로 발주 웹에 보낸 ' + j.manual + '줄은 건너뜀(「오늘 시트로 이동」이 옮김)'); }
       if (!rows.length) return { nothing: true };
@@ -4586,6 +4640,7 @@
       n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
       try { localStorage.setItem('qtybAfShort', String(q.empty ? 0 : afShortCount())); } catch (e) {}
       if (night) return { night: true, empty: !!q.empty };
+      if (q.held && q.held.length) { heldHits = q.held; HELD = afHeldMap(heldHits); n.heldWhy = String(q.heldWhy || '').slice(0, 1500); }
       return regRound(0, null);
     }).then(function (r) {
       if (r.night) {
@@ -4598,6 +4653,16 @@
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
       if (AF.late) msg += ' · ⏰ 마감 지나 못 보냄: ' + afLateText(AF.late);
       msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + (n.over ? '⚖️ ' + n.over + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
+      if (heldHits.length) {
+        /* ✋ 남긴 것이 있으면 «막힘» 으로 적는다 → 10분 뒤 다시 잡고, 알림은 남은 것만. 잔여 숫자는 판마다 바뀌어 알림이 되풀이되니 글에 안 싣는다(n.heldWhy) */
+        n.msg = msg;
+        LAST_HITS = heldHits;
+        var hm = '안 잡힌 ' + heldHits.length + '건만 당일에 남김: ' + heldHits.map(function (h) { return (h.raw || h.row.name) + ' ' + h.need + '개'; }).join(' / ')
+          + (n.moved ? ' · 나머지 ' + n.moved + '줄은 등록함' : '');
+        afSay('✋ ' + hm);
+        try { hm = afFailAlarm('일부 남김', hm); } catch (x) {}
+        return afApi('autoflowlog', { ok: false, step: '일부 남김', msg: hm, n: n, late: afLateNew(AF.late), reg: n.moved || 0 }).then(function (s) { afLateTold(AF.late, s); });
+      }
       afSay('✅ ' + msg);
       try { localStorage.removeItem('qtybAlarmSig'); } catch (e) {}
       return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n, late: afLateNew(AF.late), reg: n.moved || 0 }).then(function (s) { afLateTold(AF.late, s); });
