@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-16a';
+  var QTYB_VER = '2026-12-16b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4549,10 +4549,68 @@
     rows.forEach(function (r) { if (left['k' + r.k] > 0) { left['k' + r.k]--; out.push(r); } });
     return { rows: out, later: rows.length - out.length };
   }
+  /* 🔒 2026-12-16 홍팀장 «애초에 안 잡고 나간 것이 존재하면 안 된다, 넉넉으로 되어 있는 것만 예외».
+     발주 웹에 넣기 직전의 마지막 문 — 줄마다 «오늘 이미 나간 것 + 이번» 이 지금 잡은 수량 안인지 본다.
+     모자라거나 수량 웹에 없는 상품이 든 줄은 등록하지 않고 당일에 남긴다(합포장 줄은 하나라도 모자라면 줄째로).
+     done = 오늘 탭에서 나간 {열쇠: {name, qty}} · look(k) = 수량 웹 줄 · fix(k) = 나감 손보정(없으면 null) */
+  function afHoldItems(k) {                                     // 당일 줄(E:N) → [{n, q}]
+    var out = [];
+    String(String(k).split('\t')[5] || '').split(' / ').forEach(function (p) {
+      p = p.trim(); if (!p) return;
+      var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);   // afLateItem 과 같은 셈
+      var nm = m ? m[1].trim() : p;
+      out.push({ n: dropTail(nm) || nm, q: m ? +m[2] : 1 });
+    });
+    return out;
+  }
+  function afHoldPick(rows, done, look, fix) {
+    var fold = function (list) {                                // 연어·홍어는 대표 줄로 합친 개수
+      var m = {};
+      list.forEach(function (x) { var k = nk(x.n); m[k] = (m[k] || 0) + x.q; if (!m['#raw:' + k]) m['#raw:' + k] = x.n; });
+      foldAlias(m);
+      return m;
+    };
+    var base = Object.keys(done || {}).map(function (k) { return { n: done[k].name, q: done[k].qty }; });
+    var base0 = fold(base), took = base.slice(), ok = [], bad = {};
+    rows.forEach(function (r) {
+      var items = afHoldItems(r.k), all = fold(took.concat(items)), mineK = fold(items), fails = [];
+      Object.keys(mineK).forEach(function (k) {
+        if (k.indexOf('#raw:') === 0) return;
+        var row = look(k), raw = mineK['#raw:' + k] || k;
+        if (row && /넉넉/.test(row.leftRaw || '')) return;       // 유일한 예외
+        var fx = fix ? fix(k) : null;
+        var out = all[k] + (fx == null ? 0 : fx - (base0[k] || 0));
+        var got = !row || row.stuck || (row.closed && row.left < 0) ? 0 : (row.mine || 0);   // 물건 없는 줄은 judge 와 같이 0
+        if (!row || out > got) fails.push({ k: k, raw: raw, q: mineK[k], row: row, why: row ? '잡은 ' + got + ' < 나갈 ' + out : '수량 웹에서 못 찾음' });
+      });
+      if (!items.length) fails.push({ k: '#none', raw: '(상품명 없는 줄)', q: 1, row: null, why: '상품명 없음' });
+      if (!fails.length) { ok.push(r); took = took.concat(items); return; }
+      fails.forEach(function (x) {
+        var b = bad[x.k] = bad[x.k] || { raw: x.raw, need: 0, row: x.row || { name: x.raw, dlRaw: '' }, why: x.why, gate: 1 };
+        b.need += x.q; b.why = x.why;
+      });
+    });
+    return { rows: ok, bad: Object.keys(bad).map(function (k) { return bad[k]; }) };
+  }
+  function afHoldGate(rows, today) {
+    if (!rows.length) return Promise.resolve({ rows: rows, bad: [] });
+    var names = [];
+    rows.forEach(function (r) { afHoldItems(r.k).forEach(function (x) { names.push(x.n); }); });
+    SCAN_CACHE = {};                                            // 잡은 수량은 «지금» 것으로 본다
+    var look = function (k) { return IDX && IDX[k]; };
+    return Promise.all([tallyTab(today), scanFor(names)]).then(function (v) {
+      var lost = needKeys(names).some(function (k) { return !look(k); });
+      return (lost && !IDX_FULL ? scanAll() : Promise.resolve()).then(function () {
+        if (!haveIdx()) throw new Error('수량 웹을 못 읽어 잡은 수량을 확인하지 못했습니다 — 등록 안 함');
+        return afHoldPick(rows, v[0].map, look, dayTab() === today ? outFix : null);
+      });
+    });
+  }
   function afRunGo(why, mode, step, n) {
     afWatchStart();
     var SNAP = null;                                                           // 🔒 12-16 대조 직전 당일 줄(E:N 글자 → 개수) — 여기 있던 줄만 등록한다
     try { localStorage.removeItem('qtybAfLater'); } catch (e) {}
+    var GATED = [];                                                            // 🔒 12-16 등록 직전 확인에서 걸려 당일에 남긴 상품
     var HELD = null, heldHits = [];                                            // ✋ 12-15 안 잡혀 당일에 남기는 상품
     AF.late = null; LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
     var night = afNightNow();
@@ -4579,7 +4637,7 @@
       });
     })();
     /* ⚖️ 12-08 F3 «잡은 수량보다 많이 넣는 줄» (홍팀장 「이게 뜨면 하나 더 잡고 넣으면 되잖아 — 아니면 대기·증량 넣고 재고 없음으로, 멈출 이유가 없다」)
-       F4 확인창에 뜬 상품마다: ① 넉넉·수량 웹에 없는 상품(발주 웹이 말하는 «수량 관리 안 하는 상품») → 그대로 등록
+       F4 확인창에 뜬 상품마다: ① 넉넉 → 그대로 등록(12-16 부터 «수량 웹에 없는 상품» 은 안 넘긴다)
        ② 열려 있고 잔여가 있으면 모자란 만큼 더 잡기 ③ 못 잡은 몫은 그 상품 줄을 재고 없음으로 내리고 다음 판 «재고 없음 다시 보기»를 당겨
        (그 버튼이 대기·증량을 건다) → 당일을 다시 읽어 한 번 더 F3·F4. 두 번째에도 같은 경고면 그때 멈춘다. */
     function regRound(tryN, overOk, skipLate) {
@@ -4605,10 +4663,18 @@
       }
       if (skipLate) rows = rows.filter(function (r) { return !afLateItem(r.k); });   // ⏰ 재고 없음으로 못 내렸어도 나머지는 등록한다
       if (HELD) { var all = rows.length; rows = rows.filter(function (r) { return !afHeldLine(r.k, HELD); }); n.heldRows = all - rows.length; }   // ✋ 안 잡힌 상품 줄은 당일에 남긴다
+      if (rows.length && !j.hasToday) throw new Error('오늘 날짜 탭(' + j.today + ')이 없습니다 — 「📅 오늘 날짜 시트 생성」 먼저');
+      step = '잡은 수량 확인';
+      return afHoldGate(rows, j.today).then(function (g) {
+        GATED = g.bad;
+        if (g.bad.length) afSay('🔒 안 잡혀서 등록 안 함: ' + g.bad.map(function (b) { return b.raw + ' ' + b.need + '개(' + b.why + ')'; }).join(' / ').slice(0, 400));
+        return regPut(j, g.rows, tryN, overOk, skipLate);
+      });
+    }
+    function regPut(j, rows, tryN, overOk, skipLate) {
       n.rows = rows.length;
       if (j && j.manual) { n.manual = j.manual; afSay('✋ 손으로 발주 웹에 보낸 ' + j.manual + '줄은 건너뜀(「오늘 시트로 이동」이 옮김)'); }
       if (!rows.length) return { nothing: true };
-      if (!j.hasToday) throw new Error('오늘 날짜 탭(' + j.today + ')이 없습니다 — 「📅 오늘 날짜 시트 생성」 먼저');
       step = '발주 웹';
       var keys = rows.map(function (r) { return r.k; });
       var before = '재고 없음 이동까지 끝(' + (n.out || 0) + '줄)';
@@ -4674,6 +4740,11 @@
         afSay('✅ ' + nm);
         return afApi('autoflowlog', { ok: true, step: '밤', msg: nm, n: n });
       }
+      if (GATED.length) {                                       // 🔒 12-16 «일부 남김» 으로 같이 알리고 10분 뒤 다시 잡는다
+        var had = {}; heldHits.forEach(function (h) { had[nk(h.raw || h.row.name)] = 1; });
+        heldHits = heldHits.concat(GATED.filter(function (b) { return !had[nk(b.raw)]; }));
+        n.gate = GATED.map(function (b) { return b.raw + ' ' + b.need + '개 ' + b.why; }).join(' / ').slice(0, 1500);
+      }
       var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
       if (n.later) msg += ' · 🆕 대조 뒤 들어온 ' + n.later + '줄은 다음 판으로';
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
@@ -4712,7 +4783,7 @@
     });
   }
   /* ⚖️ 12-08 F4 확인창 «잡은 수량보다 많이 넣는 발주» 상품 손보기 — over = [{item, co, got, sent, add, excess}]
-     돌려주는 ok = 다음 F4 때 그대로 넘겨도 되는 상품(넉넉·수량 웹에 없음), msg = 한 일 한 줄 */
+     돌려주는 ok = 다음 F4 때 그대로 넘겨도 되는 상품(넉넉만 — 12-16), msg = 한 일 한 줄 */
   function afFixOver(over) {
     var ok = {}, log = [], outs = [];
     var ready = idxReady();   // 12-16 창고 일부만 긁은 판이면 전부 긁는다 — 안 긁은 창고 상품을 «수량 웹에 없음 → 그대로 등록» 으로 보던 것
@@ -4720,7 +4791,9 @@
       return over.reduce(function (pr, o) {
         return pr.then(function () {
           var k = nk(o.item), row = IDX[k], ex = Math.max(1, o.excess || 1);
-          if (!row || row.free) { ok[k] = 1; log.push(o.item + ' ' + (row ? '넉넉' : '수량 웹에 없음') + ' → 그대로 등록'); return; }
+          /* 🔒 12-16 홍팀장 «넉넉만 예외» — 수량 웹에 없는 상품은 그대로 넘기지 않는다(예전엔 통과시켰다) */
+          if (!row) { log.push(o.item + ' 수량 웹에 없음 → 등록 안 함'); return; }
+          if (row.free) { ok[k] = 1; log.push(o.item + ' 넉넉 → 그대로 등록'); return; }
           return freshRow(row).then(function (f) {
             var add = (f.open && !row.locked && !row.closed && row.co) ? Math.min(ex, f.left) : 0;
             var p = add > 0 ? qpost({ do: 'set', tab: whTab(row), nkey: row.key, co: row.co, val: f.mine + add, name: row.name, how: 'pop' }) : Promise.resolve();
