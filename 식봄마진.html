@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.17</title>
+<title>식봄 마진판 v1.18</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -810,7 +810,9 @@ function originOf(n){
 }
 const NB={wh:'',rows:[],off:new Set(),cat:{},wt:{},guess:new Set()};
 /* ☐ 처음부터 체크를 풀어 두는 상품 — 2026-12-16 홍팀장 「경기창고 쯔란은 빼자, 강정소스도 빼고」. 넣고 싶으면 체크만 다시 하면 된다. */
-const NB_SKIP={'경기':['맛상 쯔란 1팩','맛상 문방구 강정소스 1팩']};
+const NB_SKIP={'경기':['맛상 쯔란 1팩','맛상 문방구 강정소스 1팩'],
+  /* 2026-12-16 홍팀장 「5개 빼기」 — 앞 4개는 하루 총수량 30개 이하(대량 주문 출고 불가), 보자기는 포장용 */
+  '군산':['초벌 돼지막창 300g','찐 정품 국내산 피데기 1150g급','찐 정품 국내산 피데기 1450g급','맛있게 구운 양태채 300g','황금보자기']};
 function nbRegistered(){ const s=new Set(); (LIST&&LIST.rows||[]).forEach(r=>{ s.add(key(r[1])); }); Object.values(MAP).forEach(v=>{ if(v) s.add(key(v)); }); return s; }
 function nbChips(){
   if(!MCROWS.length){ $('nb-whs').innerHTML=''; return; }
