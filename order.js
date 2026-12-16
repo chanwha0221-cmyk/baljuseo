@@ -547,6 +547,14 @@ function findProd(raw){
   if(s){ p = hit(s); if(p) return {p, cands:[]}; }
   return {p:null, cands:candidates(a)};
 }
+/* 🕓 품절처리(장기 미입고)된 상품인가 — findProd 와 같은 꼬리·창고명 떼기만 하고 완전일치로 본다 (2026-12-16) */
+function goneOf(raw){
+  if(typeof goneInfo !== 'function') return null;
+  const t = S(raw); if(!t) return null;
+  const x = stripTailX(t) || t;
+  const a = stripAge(stripBone(x)).replace(TAIL_MULT_RE, '').trim();
+  return goneInfo(t) || goneInfo(x) || goneInfo(a) || goneInfo(stripWh(a) || '') || null;
+}
 /* 🚫 오늘 못 파는 물건인가 — 후보·검색 어디에도 띄우지 않는다 (홍팀장 2026-09-01).
    예전엔 후보에 그대로 떠서, 눌러도 「예외로 빼놓은 상품입니다」 만 나왔다. 누를 수 있게 보여주고
    누르면 막는 건 함정이다. 마스터도 마찬가지 — checkRow 가 대신 발주도 막는다(§예외).
@@ -686,7 +694,13 @@ function checkRow(r){
   const res = findProd(r.name);
   const p = res.p;
   if(!S(r.name)) errs.push('상품명을 넣어주세요.');
-  else if(!p) errs.push('카탈로그에 없는 상품명입니다. 아래에서 정확한 상품을 골라주세요.');
+  else if(!p){
+    /* 🕓 장기 미입고로 품절처리된 상품은 업체 목록(ALL)에서 빠져 있어 «없는 상품명» 으로 나갔다 (2026-12-16 생물 방게 3kg —
+       업체가 품절인 줄 모르고 «발주가 안 된다»고 문의). 이름이 완전히 같을 때만 품절이라고 말한다. */
+    const g = goneOf(r.name);
+    errs.push(g ? '🚫 품절 상품입니다 — 「' + g.n + '」 ' + (g.last ? goneMd(g.last) + ' 입고 이후 ' : '') + '5일 이상 재입고가 되지 않아 품절처리 되었습니다. 재입고 문의: 010-2455-4156 홍찬화 팀장'
+                : '카탈로그에 없는 상품명입니다. 아래에서 정확한 상품을 골라주세요.');
+  }
   /* 🚫 예외로 뺀 상품은 대신 발주로도 못 나간다 (홍팀장 2026-08-28).
      마스터 화면에는 카드가 남아 있어(되돌리려고) 이름으로 찾아진다 — 여기서 막지 않으면
      "업체 화면엔 안 보이는데 우리가 넣어버리는" 일이 생긴다. */
@@ -699,7 +713,7 @@ function checkRow(r){
        승인은 상품 이름 단위로 이 화면에만 남고, 서버(doSubmit)도 마스터가 보낸 승인 목록만 믿는다. */
     const why = [];
     if(typeof isExc === 'function' && isExc(p.name) && !vonlyOpen(p.name))
-      why.push(amMaster() ? '🚫 예외로 빼놓은 상품 (오늘 판매 안 함)' : '🚫 예외로 빼놓은 상품입니다 — 오늘 판매하지 않습니다. 판매하려면 카탈로그에서 [↩ 판매 재개]를 먼저 누르세요.');
+      why.push(amMaster() ? (goneOf(p.name) ? '🚫 품절처리된 상품 (장기 미입고' + (goneOf(p.name).last ? ', 마지막 입고 ' + goneMd(goneOf(p.name).last) : '') + ')' : '🚫 예외로 빼놓은 상품 (오늘 판매 안 함)') : '🚫 예외로 빼놓은 상품입니다 — 오늘 판매하지 않습니다. 판매하려면 카탈로그에서 [↩ 판매 재개]를 먼저 누르세요.');
     /* 🚫 재고 없음 — 발주도 막는다 (2026-09-29 홍팀장 "0개는 발주도 막는다"). 서버(doSubmit)도 한 번 더 막는다. */
     else if(zeroNow(p))
       why.push(amMaster() ? '🚫 재고 없음 (수량 웹 잔여 0)' : '🚫 재고 없음 — 지금 수량이 없는 상품입니다. 수량 문의: 010-2455-4156 홍찬화 팀장');

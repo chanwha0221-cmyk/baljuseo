@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.306</title>
+<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.307</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -165,6 +165,10 @@ footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);font-si
 .backb:hover{border-color:var(--accent);color:var(--accent)}
 .subt{font-size:17px;font-weight:800;letter-spacing:-.4px}
 .subs{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.6}
+.chgrow{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:10px 13px}
+.chgtop{display:flex;flex-wrap:wrap;align-items:center;gap:7px;font-size:14px}
+.chgwh{font-size:11.5px;color:var(--muted)}
+.chgrow .rf{margin-top:5px}
 .daygrp{margin-top:18px}
 .dayhd{font-size:13px;font-weight:800;color:var(--accent-d);background:var(--soft);border:1px solid var(--line);border-radius:20px;padding:5px 14px;display:inline-block}
 .chg{font-size:10px;font-weight:800;padding:2px 8px;border-radius:5px;align-self:flex-start;white-space:nowrap}
@@ -1438,6 +1442,24 @@ const DAY_LOW_N=30;
 let DAYLOW=new Map();
 let DAYDONE=new Map();           // 🌇 금일 판매 완료 (마감 뒤·지난 날 당일, 2026-11-19) — 카드 남기고 발주만 막음
 let STALEGONE=new Map();         // 🕓 장기 미입고로 내린 상품 pkey → 이름 (검색하면 «품절처리» 안내, 2026-11-19)
+/* 🕓 품절처리된 상품의 마지막 입고일·품절처리된 날 (2026-12-16 홍팀장 「생물 방게 3kg 발주가 안 된다는데 언제 품절 걸린 거냐 —
+   업체가 검색했을 때 알게끔」). 품절처리면 {n,wh,last,gone}, 아니면 null. 날짜는 YYYY-MM-DD, 모르면 ''.
+   gone = 기준일(마지막 입고 → 처음 본 날 → 마지막으로 본 날)에서 영업일(일요일 뺀) 5일째 — 서버 dayGhostRows 와 같은 셈. */
+function goneInfo(name){
+  const k=pkey(name);
+  if(!STALEGONE.has(k))return null;
+  const r=((SNAP&&SNAP.dayGhost)||[]).concat((SNAP&&SNAP.mcDay)||[]).find(x=>x&&pkey(x.n)===k)||{};
+  const dash=s=>/^\d{8}$/.test(String(s||''))?(s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8)):'';
+  const base=dash(r.stock)||dash(r.first)||dash(r.last);
+  let gone='';
+  if(base){
+    const p=base.split('-').map(Number); let t=Date.UTC(p[0],p[1]-1,p[2]),n=0;
+    while(n<5){ t+=86400000; if(new Date(t).getUTCDay()!==0)n++; }
+    gone=new Date(t).toISOString().slice(0,10);
+  }
+  return {n:STALEGONE.get(k),wh:r.wh||'',last:dash(r.stock),gone};
+}
+const goneMd=d=>d?(+d.slice(5,7)+'/'+(+d.slice(8,10))):'';
 let RESTOCK=new Map();           // 🔁 생물 재입고 (장기 미입고로 내려갔다가 오늘 다시 수량이 잡힌 것, 2026-11-19)
 const isExc=n=>EXC.has(pkey(n))||MCEXC.has(pkey(n));
 const mcExcWhy=n=>MCEXC.get(pkey(n))||'';
@@ -2112,7 +2134,7 @@ function render(){
     /* 🕓 장기 미입고로 내린 상품은 카드 대신 안내 한 줄 (2026-11-19 홍팀장 「검색했을 때 5일 이상 재입고가 되지 않아 품절처리 되었습니다 라고」) */
     const hk=new Set(hits.map(p=>pkey(p.name)));
     const gone=[...STALEGONE.entries()].filter(([k,n])=>!hk.has(k)&&nameHit({name:n})).map(([k,n])=>n);
-    const goneHtml=gone.length?('<div class="lowq" style="margin:0 0 10px">'+gone.map(n=>'🕓 <b>'+esc(n)+'</b> — 5일 이상 재입고가 되지 않아 품절처리 되었습니다.').join('<br>')+'</div>'):'';
+    const goneHtml=gone.length?('<div class="lowq" style="margin:0 0 10px">'+gone.map(n=>{const g=goneInfo(n);return '🚫 <b>'+esc(n)+'</b> — 5일 이상 재입고가 되지 않아 품절처리 되었습니다.'+(g&&g.last?' (마지막 입고 '+goneMd(g.last)+')':'');}).join('<br>')+'</div>'):'';
     empty.style.display=(hits.length||gone.length)?'none':'block';
     view.innerHTML=goneHtml+'<div class="meta"><div><b>'+won(hits.length)+'</b>개'+(byBody.length?' <span style="color:var(--muted)">(상품명 '+won(byName.length)+' · 📄 상품 내용 '+won(byBody.length)+')</span>':'')+' · '
       +(scopeLbl?('<b>'+esc(scopeLbl)+'</b> 안에서 검색 <button class="ordb2" id="qall" style="padding:3px 10px;font-size:11.5px;margin-left:6px">전체 창고에서 찾기</button>'):'전체 창고 검색')
@@ -3054,18 +3076,105 @@ function chgCard(it){
 // 최근 3일치만 보여준다 (사장님 2026-08-12): "오늘 이런 변동 있으니 판매에 참고해"가 이 화면의 목적이고,
 // 2주 전 변동은 의미가 없다 — 품절이면 그 상품은 이미 카탈로그에서 빠져 있다. [더 보기]도 두지 않는다.
 const CHG_DAYS=3;
+/* 🔎 변동사항 검색 (2026-12-16 홍팀장 「상품변동사항에서 검색기능 추가해야겠는데」 — 생물 방게 3kg 이 언제 품절됐는지
+   업체도 우리도 볼 데가 없었다). 화면은 3일치지만 검색은 받아 둔 변동 전부 + 품절처리 + 재고 없음까지 본다.
+   칸은 첫 화면 검색칸처럼 contenteditable 이다(크롬이 아이디를 밀어넣는 사고 — 파일 맨 위 설명). 글자를 칠 때 칸은 다시 그리지 않는다. */
+let CHGQ='';
+const chgVendorOk=it=>amMasterC()||!isExc(it.name)||mcExcWhy(it.name)==='품절'||/품절|마감/.test(it.kind||'');
+function chgFind(q){
+  const hit=n=>(window.SEARCHSYN&&SEARCHSYN.match)?SEARCHSYN.match(n,q):pkey(n).indexOf(pkey(q))>=0;
+  const rows=new Map();
+  const at=(name,wh)=>{const k=pkey(name);if(!rows.has(k))rows.set(k,{name,wh:wh||'',ev:[],top:''});const r=rows.get(k);if(!r.wh&&wh)r.wh=wh;return r;};
+  const raw=((SNAP&&SNAP.mcChg)||[]).length?SNAP.mcChg:((CHG&&CHG.items)||[]);
+  raw.forEach(it=>{
+    if(!it||!it.name||!hit(it.name))return;
+    if(!amMasterC()&&HIDE_WH.has(it.wh))return;
+    if(!STALEGONE.has(pkey(it.name))&&!chgVendorOk(it))return;
+    at(it.name,it.wh).ev.push({day:String(it.day||''),kind:it.kind||'변동',price:it.price==null?'':String(it.price)});
+  });
+  STALEGONE.forEach((n,k)=>{
+    if(!hit(n))return;
+    const g=goneInfo(n)||{};
+    at(n,g.wh).ev.push({day:g.gone||'',kind:'품절처리',price:'',note:'5일 이상 재입고가 되지 않아 품절처리 되었습니다.'+(g.last?' (마지막 입고 '+goneMd(g.last)+')':'')});
+  });
+  const live=new Map();let still=0;
+  ALL.forEach(p=>{
+    const k=pkey(p.name);live.set(k,p);
+    if(p.exc||!hit(p.name)||rows.has(k))return;
+    if(isZeroQ(p.name)&&!(typeof vonlyOpen==='function'&&vonlyOpen(p.name)))at(p.name,p.effWh||p.group); else still++;
+  });
+  const list=[...rows.entries()].map(([k,r])=>{
+    const p=live.get(k),open=typeof vonlyOpen==='function'&&vonlyOpen(r.name);
+    // 같은 날짜는 아래 줄이 최신(chgDedup 과 같은 규칙) → 뒤집어 놓고 날짜 내림차순
+    r.ev=r.ev.reverse().map((e,i)=>({e,i})).sort((a,b)=>a.e.day===b.e.day?a.i-b.i:(a.e.day<b.e.day?1:-1)).map(x=>x.e);
+    r.top=r.ev.length?r.ev[0].day:'';
+    if(open)r.st=['new','🟢 발주 가능'];
+    else if(STALEGONE.has(k))r.st=['out','🚫 품절'];
+    else if(p&&p.exc)r.st=['out','🙈 '+(mcExcWhy(r.name)||'예외')];
+    else if(p&&isZeroQ(p.name))r.st=['out','🚫 재고 없음'];
+    else if(p&&DAYDONE.has(k))r.st=['out','🌇 금일 판매 완료'];
+    else if(p)r.st=['new',isLowQ(p.name)?'🟡 소량 — 수량 문의':'🟢 판매 중'];
+    else r.st=['out',r.ev.length&&/품절/.test(r.ev[0].kind)?'🚫 품절':'지금 카탈로그에 없음'];
+    r.live=!!p;
+    return r;
+  }).sort((a,b)=>a.top===b.top?a.name.localeCompare(b.name,'ko'):(a.top<b.top?1:-1));
+  return {list,still};
+}
+function chgFindHtml(q){
+  const r=chgFind(q),MAX=60;
+  const line=e=>{
+    const p=e.price?parsePrice(e.price):null;
+    const pr=(!noPrice()&&p&&p.cur!=null)?((p.old!=null&&p.old!==p.cur?won(p.old)+' → ':'')+'<b>'+won(p.cur)+'원</b>'):'';
+    return '<div class="rf">'+(e.day?esc(e.day.slice(5).replace('-','/'))+' ':'')+'<span class="chg '+chgCls(e.kind)+'">'+esc(e.kind)+'</span> '+pr+(e.note?esc(e.note):'')+'</div>';
+  };
+  let h='<div class="meta" style="margin-top:12px"><div><b>'+won(r.list.length)+'</b>개 · 최근 변동 · 품절 · 재고 없음에서 찾은 결과</div></div>';
+  if(!r.list.length)h+='<div class="empty">「'+esc(q)+'」 — 최근 변동이나 품절된 상품이 없습니다.</div>';
+  h+=r.list.slice(0,MAX).map(x=>'<div class="chgrow"><div class="chgtop"><span class="chg '+x.st[0]+'">'+esc(x.st[1])+'</span>'
+      +(x.wh?'<span class="chgwh">📦 '+esc(x.wh)+'</span>':'')
+      +(x.live?'<button class="mvn" data-mv="'+esc(x.name)+'" title="카탈로그에서 보기">'+esc(x.name)+'</button>':'<b>'+esc(x.name)+'</b>')
+      +'<button class="cpbtn" data-cp="'+esc(x.name)+'" title="상품명 복사">📋</button></div>'
+      +x.ev.map(line).join('')+'</div>').join('');
+  if(r.list.length>MAX)h+='<div class="empty">'+MAX+'개까지만 보여드립니다 — 상품명을 조금 더 적어주세요.</div>';
+  if(r.still)h+='<div class="rf" style="margin-top:10px">변동 없이 판매 중인 상품 '+won(r.still)+'개 · <button class="mvn" data-mv="'+esc(q)+'">카탈로그에서 보기</button></div>';
+  return h;
+}
+function chgPaint(){
+  const on=!!CHGQ,res=$('chgres'),body=$('chgbody');if(!res||!body)return;
+  res.innerHTML=on?chgFindHtml(CHGQ):'';body.style.display=on?'none':'';
+}
+function chgBind(){
+  const q=$('chgq'),clr=$('chgclr');if(!q)return;
+  const sync=()=>{if(!q.textContent&&q.innerHTML)q.innerHTML='';clr.classList.toggle('on',!!q.textContent);CHGQ=q.textContent.trim();chgPaint();};
+  q.textContent=CHGQ;
+  q.addEventListener('input',sync);
+  q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();q.blur();}});
+  q.addEventListener('paste',e=>{e.preventDefault();document.execCommand('insertText',false,((e.clipboardData||window.clipboardData).getData('text')||'').replace(/\s+/g,' '));});
+  q.addEventListener('drop',e=>e.preventDefault());
+  clr.onclick=()=>{q.textContent='';sync();q.focus();};
+  sync();
+}
 function renderChange(d){
-  let h=subHead('📊 상품변동사항','최근 '+CHG_DAYS+'일 동안의 출시 · 재입고 · 품절 · 가격 변동입니다. 오늘 판매에 참고하세요.');
+  return subHead('📊 상품변동사항','최근 '+CHG_DAYS+'일 동안의 출시 · 재입고 · 품절 · 가격 변동입니다. 오늘 판매에 참고하세요.')
+    +'<div class="searchwrap" style="margin-top:12px"><div class="search" id="chgq" contenteditable="true" role="textbox" aria-label="변동사항 검색" spellcheck="false" data-ph="🔍 상품명으로 찾기 — 품절된 상품, 지난 변동까지 나옵니다"></div>'
+    +'<button class="sclr" id="chgclr" type="button" aria-label="검색어 지우기">✕</button></div>'
+    +'<div id="chgres"></div><div id="chgbody">'+renderChangeBody(d)+'</div>';
+}
+function renderChangeBody(d){
+  let h='';
   /* 🟠 살구색 안내는 뺐다 (2026-09-28 홍팀장) — 유통시트 셀 색을 읽던 시절 표시였는데
      이제 변동사항 원본이 masterc 라 그 색 자체가 없다. */
   if(d.notes.length)h+='<div class="note" style="display:block;margin-top:11px">'+d.notes.map(esc).join('<br>')+'</div>';
   /* 🚫 예외 상품은 변동 목록에서도 뺀다 — 업체가 보고 "이거 되나요" 문의가 온다 (홍팀장 2026-08-28)
      🔴 단 **품절은 남긴다** (2026-09-28 홍팀장 "변동사항에도 품절상품이라고 알려줘야 사람들이 품절처리를 하지").
         품절은 업체가 보고 자기 몰에서 내려야 하는 정보다. 감추는 건 우리 쪽 사정(수량 적음)뿐이다. */
-  if(!amMasterC())d={notes:d.notes,items:d.items.filter(it=>!isExc(it.name)||mcExcWhy(it.name)==='품절'||/품절|마감/.test(it.kind||''))};
+  d={notes:d.notes,items:d.items.filter(chgVendorOk)};
+  /* 🕓 품절처리된 날 품절로 올린다 (2026-12-16) — masterc 는 생물이 안 들어오는 것을 변동으로 안 남겨서 업체가 알 길이 없었다.
+     마지막 입고일을 아는 것만. 날짜순은 아래에서 다시 세운다. */
+  STALEGONE.forEach(n=>{const g=goneInfo(n);if(g&&g.last&&g.gone)d.items.push({day:g.gone,kind:'품절',wh:g.wh,name:n,price:'',courier:'',ship:'',tax:'',memo:''});});
   if(!d.items.length)return h+'<div class="empty">변동사항이 없습니다.</div>';
   const order=[],by={};
   d.items.forEach(it=>{const k=it.day||'날짜 미기재';if(!by[k]){by[k]=[];order.push(k);}by[k].push(it);});
+  order.sort((a,b)=>{const A=/^\d{4}-/.test(a),B=/^\d{4}-/.test(b);return A&&B?(a<b?1:a>b?-1:0):0;});
   const days=order.slice(0,CHG_DAYS);
   h+=days.map(k=>{
     const list=by[k];
@@ -3691,7 +3800,7 @@ async function renderRoute(){
   subV.innerHTML='<div class="load">⏳ 불러오는 중입니다…</div>';
   window.scrollTo({top:0});
   try{
-    if(v==='change'){if(!CHG)CHG=await loadChanges();subV.innerHTML=renderChange(CHG);}
+    if(v==='change'){if(!CHG)CHG=await loadChanges();subV.innerHTML=renderChange(CHG);chgBind();}
     else if(v==='rec'){if(!RECS){RECS=await loadRecs();buildRecMap();}subV.innerHTML=renderRecs(RECS);}
     // ⚠️ 공지 화면에 들어왔다고 전부 읽음 처리하지 않는다 — 제목을 눌러야 확인이다(사장님 2026-08-19).
     else if(v==='notice'){if(!NOTI)NOTI=await loadNotices();NTC_PAGE=1;subV.innerHTML=renderNotices(NOTI);renderNtcBadge();}
