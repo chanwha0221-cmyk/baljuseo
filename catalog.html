@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>마스터 유통 카탈로그 v23.304</title>
+<title>마스터 유통 카탈로그 v23.305</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -347,7 +347,12 @@ footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);font-si
 .catsel.set{border-color:var(--line);color:var(--muted);font-weight:700}
 @media(hover:hover){.catsel.set:hover{border-color:var(--gold);color:var(--gold)}}
 /* 첫 화면 한 줄 — 카탈로그의 본질은 상품이라 소식글은 제목 한 줄만 놓고 자리를 안 먹는다 */
-.newsone{margin-top:9px}
+.newsone{margin-top:7px}
+.newsone:empty{display:none}
+.newsonebtn .lb{font-size:12.5px;font-weight:800;color:#c2410c;white-space:nowrap}
+.newsonebtn .it b{font-weight:800;color:var(--down)}
+@media(hover:hover){.newsonebtn .it:hover{text-decoration:underline}}
+@media(prefers-color-scheme:dark){.newsonebtn .lb{color:#fb923c}}
 .newsonebtn{width:100%;display:flex;align-items:center;gap:8px;background:var(--card);cursor:pointer;
   border:1px solid var(--line);border-left:4px solid var(--down);border-radius:12px;padding:10px 14px;
   box-shadow:var(--shadow);text-align:left;font-family:inherit}
@@ -356,6 +361,7 @@ footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);font-si
 .newsonebtn .d{font-size:11px;color:var(--muted);white-space:nowrap}
 .newsonebtn .go{font-size:11.5px;font-weight:800;color:var(--down);white-space:nowrap}
 @media(hover:hover){.newsonebtn:hover{background:var(--soft)}}
+@media(max-width:640px){.newsonebtn{flex-wrap:wrap;row-gap:3px}.newsonebtn .t{order:3;flex:0 0 100%;white-space:normal;line-height:1.5}.newsonebtn .go{margin-left:auto}.newsonebtn .it b{white-space:nowrap}}
 @media(max-width:640px){
   .menu{gap:5px;margin-top:8px}
   /* ⚠️ .mbtn 모바일 규칙을 여기 두지 말 것 — 아래 「메뉴 3칸」 블록이 뒤에 나와 통째로 덮어쓴다.
@@ -726,7 +732,7 @@ h1{letter-spacing:-.6px}
      → 계좌 ▸ 🔍검색 ▸ 클릭 안내 ▸ 메뉴(게시판 입구) ▸ 창고·카테고리 ▸ 최근 가격 변동 ▸ 상품
      예전엔 메뉴 밑에 공지 상자와 소식글 한 줄이 통째로 펼쳐져 있어 화면을 두 번 넘겨야
      상품이 나왔다. 카탈로그의 본질은 상품이다. 공지·소식글은 메뉴 배지와 토스트로 알린다.
-     ⚠️ ntcbox·newsone 을 지우지 않고 남겨둔 이유 — renderNoticeBox()/renderNewsOne() 이
+     ⚠️ ntcbox 를 지우지 않고 남겨둔 이유 — renderNoticeBox() 가
         여기에 그린다. 없애면 화면엔 안 보여도 되지만 함수가 갈 곳을 잃는다. 화면에서만 접는다. -->
 <div id="mainView">
 <div class="controls">
@@ -741,6 +747,8 @@ h1{letter-spacing:-.6px}
 <div class="search" id="q" contenteditable="true" role="searchbox" aria-label="상품명 검색" inputmode="search" enterkeyhint="search" spellcheck="false" data-ph="상품명 검색 — 예: 갈치, 새우…&#10;📣 꽃게 단가 상시 변동 중입니다. 매일 오전에 단가 업데이트하고 공지 드릴게요"></div>
 <button class="sclr" id="qclr" type="button" aria-label="검색어 지우기">✕</button>
 </div>
+<!-- 🔥 오늘의 추천 — 오늘 올린 소식글의 상품·단가 한 줄 (홍팀장 2026-12-16 「오늘의 소식글을 앞에 빼놓을까」). 오늘 올린 글이 없으면 자리도 없다. -->
+<div class="newsone" id="newsone"></div>
 <div class="clicktip">👆 <b>상품명을 클릭</b>하시면 상품 상세 및 사진을 확인하실 수 있습니다!</div>
 <!-- 💹 최근 가격 변동 — 검색 바로 밑, 메뉴 위 (홍팀장 2026-09-01)
      처음엔 상품 바로 위에 뒀는데 창고·카테고리 칩 아래라 묻혔다.
@@ -760,9 +768,8 @@ h1{letter-spacing:-.6px}
 <button class="allbtn" id="allbtn">🏠 전체 상품 보기</button>
 <div class="lbl">창고 선택</div><div class="row" id="whrow"></div>
 <div class="lbl" id="catlbl">카테고리 선택</div><div class="row" id="catrow"></div>
-<!-- 공지·소식글은 게시판으로 갔다 — 첫 화면에선 접어 둔다 (홍팀장 2026-09-01) -->
+<!-- 공지는 게시판으로 갔다 — 첫 화면에선 접어 둔다 (홍팀장 2026-09-01). 소식글은 검색칸 밑 «오늘의 추천» 한 줄(2026-12-16) -->
 <div class="ntcbox" id="ntcbox" hidden></div>
-<div class="newsone" id="newsone" hidden></div>
 </div>
 <div class="load" id="load">⏳ 상품을 불러오는 중입니다…</div>
 <div id="view"></div><div class="empty" id="empty" style="display:none">검색 결과가 없습니다.</div>
@@ -2304,6 +2311,7 @@ function finishRender(atMs,fromCache){
   $('ft').innerHTML='마스터 유통 상품 카탈로그<br>'+(fromCache?('저장된 상품 기준 '+t+' · 최신 내용으로 갱신 중…'):('불러온 시각 '+t+' · 새로고침하면 시트 최신 내용이 반영됩니다'));
   $('load').style.display='none';
   buildWhChips();render();
+  if(NEWS)renderNewsOne();   // 🔥 오늘의 추천 — 단가·재고가 들어온 뒤라야 맞는 값이 찍힌다
   // 새 창으로 열린 상품 — 상품이 들어온 뒤에 한 번만 검색을 걸어준다(캐시로 먼저 그린 화면에서도 한 번뿐)
   if(BOOT_FIND&&!finishRender._found){
     finishRender._found=1;
@@ -3255,10 +3263,6 @@ function newsMarkRead(k){
     if(d.getAttribute('data-newsk')!==k)return;
     d.classList.remove('unread'); const b=d.querySelector('.ntcread'); if(b)b.remove();
   });
-  // 첫 화면 한 줄에도 같은 글이 떠 있다
-  if(NEWS&&NEWS[0]&&newsKey(NEWS[0])===k){
-    const one=document.querySelector('.newsonebtn .ntcread'); if(one)one.remove();
-  }
   renderNewsBadge();
 }
 /* 글 안의 상품이 열릴 주소.
@@ -3487,7 +3491,7 @@ function npDel(btn){
 /* 📄 소식글도 게시판처럼 6건씩 쪽으로 넘긴다 — 업체 화면도 같다 (2026-10-16 홍팀장 「언제까지 밑으로 깔게, 6개 노출하고 숫자로 넘기면서」).
    📝 검토요청은 제목 옆 탭 하나(마스터만) — 누르면 초안만 보인다 (같은 날 「검토요청 요쯤에 탭 하나」). */
 const NEWS_PAGE_SIZE=6;
-let NEWS_PAGE=1, NEWS_TAB='list';
+let NEWS_PAGE=1, NEWS_TAB='list', NEWS_OPENK='';   // NEWS_OPENK = «오늘의 추천» 에서 눌러 들어온 글(펼쳐서 보여준다)
 function newsPager(page,pages){
   if(pages<2)return '';
   const btn=(p,label,dis)=>'<button class="ntcpb'+(dis?' dis':'')+(p===page?' on':'')+'"'+(dis?' disabled':' data-newspg="'+p+'"')+'>'+label+'</button>';
@@ -3513,7 +3517,7 @@ function renderNews(list,dr){
   if(NEWS_PAGE>pages)NEWS_PAGE=pages; if(NEWS_PAGE<1)NEWS_PAGE=1;
   const from=(NEWS_PAGE-1)*NEWS_PAGE_SIZE;
   // 🔒 게시판이니 전부 접어 둔다 — 제목만 보이고 누른 것만 열린다 (홍팀장 2026-09-01)
-  return h+'<div class="ntclist">'+all.slice(from,from+NEWS_PAGE_SIZE).map(n=>newsItem(n,false)).join('')+'</div>'
+  return h+'<div class="ntclist">'+all.slice(from,from+NEWS_PAGE_SIZE).map(n=>newsItem(n,!!NEWS_OPENK&&newsKey(n)===NEWS_OPENK)).join('')+'</div>'
     +newsPager(NEWS_PAGE,pages)
     +'<div class="ntccnt">전체 '+all.length+'건'+(pages>1?(' · '+NEWS_PAGE+'/'+pages+' 쪽'):'')+'</div>';
 }
@@ -3527,19 +3531,45 @@ document.addEventListener('click',e=>{
   if(subV)subV.innerHTML=renderNews(NEWS||[],NPDR||[]);
   window.scrollTo({top:0,behavior:'smooth'});
 });
-// 첫 화면 한 줄 — 최신 1건 제목만. 누르면 소식글 페이지로 넘어간다.
+/* 🔥 오늘의 추천 — 검색칸 바로 밑 한 줄 (홍팀장 2026-12-16 「소식글 어떻게 하면 보게 할까」).
+   제목이 아니라 **상품과 단가**를 보여준다 — 글은 안 눌러도 가격은 눈에 들어온다. 누르면 그 글이 펼쳐진다.
+   · 오늘 올린 글만. 매일 같은 줄이 떠 있으면 배경이 된다. 팝업은 중요 공지 몫이라 안 쓴다.
+   · 단가는 카드와 같은 값(ALL)만. 단가숨김 업체(noPrice)는 이름만. 재고 없음·예외·판매 완료는 뺀다(못 파는 걸 앞에 세우지 않는다). */
+const NEWS_ONE_MAX=3;
+function newsOneItems(list){
+  const open=nm=>typeof vonlyOpen==='function'&&vonlyOpen(nm), seen=new Set(), out=[];
+  list.forEach(n=>(n.items||[]).forEach(nm=>{
+    const k=pkey(nm); if(seen.has(k))return; seen.add(k);
+    const p=ALL.find(x=>pkey(x.name)===k);
+    if(!p||p.exc||p.ghost||((isZeroQ(p.name)||DAYDONE.has(k))&&!open(p.name)))return;
+    out.push({p,key:newsKey(n)});
+  }));
+  return out;
+}
 async function renderNewsOne(){
   const box=$('newsone'); if(!box)return;
   try{ if(!NEWS)NEWS=await loadNews(); }catch(e){ return; }
-  if(!NEWS.length){box.innerHTML='';return;}
-  const n=NEWS[0];
-  box.innerHTML='<button class="newsonebtn" data-newsone="1">'
-    +'<span class="newsb">소식</span>'+(newsIsNew(n)?'<span class="ntcread">New</span>':'')+'<span class="t">'+esc(n.title)+'</span>'
-    +(n.at?'<span class="d">'+esc(n.at)+'</span>':'')+'<span class="go">보기 ›</span></button>';
   renderNewsBadge();   // 첫 화면에서 이미 배지가 떠 있어야 한다 — 소식글 메뉴에 들어가기 전에 알아야 하니까
+  const today=NEWS.filter(n=>n.at===ntcPopDay());
+  if(!today.length||!ALL.length){box.innerHTML='';return;}
+  const its=newsOneItems(today);
+  let txt='';
+  if(its.length){
+    txt=its.slice(0,NEWS_ONE_MAX).map(x=>{
+      const c=x.p.price?x.p.price.cur:null;
+      return '<span class="it" data-newsone="'+esc(x.key)+'">'+esc(x.p.name)+(!noPrice()&&c>0?' <b>'+won(c)+'원</b>':'')+'</span>';
+    }).join(' · ')+(its.length>NEWS_ONE_MAX?' 외 '+(its.length-NEWS_ONE_MAX)+'개':'');
+  }else{
+    const n=today.find(x=>!(x.items||[]).length);   // 상품이 안 걸린 글은 제목으로
+    if(!n){box.innerHTML='';return;}
+    txt='<span class="it" data-newsone="'+esc(newsKey(n))+'">'+esc(n.title)+'</span>';
+  }
+  box.innerHTML='<button class="newsonebtn" type="button" data-newsone="'+esc(its.length?its[0].key:newsKey(today[0]))+'">'
+    +'<span class="lb">🔥 오늘의 추천</span><span class="t">'+txt+'</span><span class="go">보기 ›</span></button>';
 }
 document.addEventListener('click',function(e){
-  if(e.target.closest('[data-newsone]'))location.hash='news';
+  const b=e.target.closest('[data-newsone]'); if(!b)return;
+  NEWS_OPENK=b.getAttribute('data-newsone')||''; NEWS_TAB='list'; location.hash='news';
 });
 // ── 라우팅 ──
 /* 🧩 상품도구 기능을 카탈로그 안에서 (2026-10-19 홍팀장 「media-updater 기능 다 카탈로그 안으로 — 합포장·원가는 필요 없고,
@@ -3578,7 +3608,7 @@ async function renderRoute(){
     return;
   }
   const nb=$('ntcbox'), n1=$('newsone');
-  if(!v||v==='main'){mainV.style.display='';subV.style.display='none';subV.innerHTML='';if(nb)nb.style.display='';if(n1)n1.style.display='';window.scrollTo({top:0});return;}
+  if(!v||v==='main'){NEWS_OPENK='';if(NEWS)renderNewsOne();mainV.style.display='';subV.style.display='none';subV.innerHTML='';if(nb)nb.style.display='';if(n1)n1.style.display='';window.scrollTo({top:0});return;}
   mainV.style.display='none';subV.style.display='';
   if(nb)nb.style.display='none';   // 서브페이지에선 위쪽 공지 상자를 접는다(공지 페이지와 중복)
   if(n1)n1.style.display='none';   // 소식글 한 줄도 마찬가지
@@ -3590,7 +3620,7 @@ async function renderRoute(){
     // ⚠️ 공지 화면에 들어왔다고 전부 읽음 처리하지 않는다 — 제목을 눌러야 확인이다(사장님 2026-08-19).
     else if(v==='notice'){if(!NOTI)NOTI=await loadNotices();NTC_PAGE=1;subV.innerHTML=renderNotices(NOTI);renderNtcBadge();}
     // 📰 소식글 — 글 안의 상품 버튼을 만들려면 상품(ALL)이 먼저 들어와 있어야 한다
-    else if(v==='news'){if(!NEWS)NEWS=await loadNews();const dr=await loadNpDrafts();NEWS_PAGE=1;NP_PAGE=1;subV.innerHTML=renderNews(NEWS,dr);renderNewsBadge();}
+    else if(v==='news'){if(!NEWS)NEWS=await loadNews();const dr=await loadNpDrafts();NEWS_PAGE=1;NP_PAGE=1;subV.innerHTML=renderNews(NEWS,dr);renderNewsBadge();if(NEWS_OPENK)newsMarkRead(NEWS_OPENK);}
     // 🧾 발주 — order.js. 상품(ALL)이 있어야 상품명 검증이 되므로 카탈로그가 먼저 로드된 뒤에만 연다.
     else if(v==='order'){
       if(!(typeof ALL!=='undefined'&&ALL.length)){subV.innerHTML=subHead('🧾 발주하기','')+'<div class="empty">상품을 불러오는 중입니다. 잠시 후 다시 눌러주세요.</div>';}
