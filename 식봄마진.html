@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.9</title>
+<title>식봄 마진판 v1.11</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -167,9 +167,11 @@ tr.loss{background:var(--bad-soft)}
       <label class="up" for="so">① 식봄 상품리스트(전체) 넣기<input id="so" type="file" accept=".xlsx"></label>
       <label style="font-size:13px"><input type="checkbox" id="so-back"> 판매중지인데 재고 있는 상품은 다시 판매중으로</label>
       <button class="btn" id="so-out" disabled>② 품절 적용 파일 만들기</button>
+      <button class="btn" id="so-done" disabled>③ ✅ 식봄에 올렸습니다</button>
       <span class="msg" id="so-msg">식봄에서 받은 <b>상품리스트 엑셀(전체)</b>을 넣으면 그 상품 전부가 든 「상품 일괄 수정」 파일을 만듭니다 — 재고 없는 상품만 판매중지.</span>
     </div>
     <div id="so-list"></div>
+    <div class="note"><div><b>맨 위 🚫 안내</b>는 여기 ①에 넣은 상품리스트의 판매여부로 바뀝니다. 식봄에 파일을 올린 뒤 ③을 누르거나, 새로 받은 상품리스트를 ①에 다시 넣으면 내린 상품이 안내에서 빠집니다.</div></div>
   </div>
   <div class="bar">
     <input id="q" type="search" placeholder="상품명 찾기">
@@ -244,6 +246,7 @@ function stockOf(n){
   if(STK.z.has(k)) return 'zero';
   return 'gone';
 }
+function listWhen(){ const t=LIST&&(LIST.stamp||LIST.at); return t?new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'; }
 function soldPanel(){
   const el=$('sold'); if(!STK){ el.hidden=true; return; }
   const need=ROWS.filter(x=>x.on&&(x.stock==='zero'||x.stock==='gone'));
@@ -252,7 +255,8 @@ function soldPanel(){
   el.innerHTML=(need.length?'<h2>🚫 식봄에서 품절 걸어야 할 상품 '+need.length+'개 — 지금 우리 재고가 없습니다</h2><ul>'
       +need.map(x=>'<li><b>'+esc(x.n)+'</b> · '+esc(x.wh)+' — '+(x.stock==='zero'?'재고 0':'masterc 상품리스트에 없음(품절·단종)')+'</li>').join('')+'</ul>':'')
     +(back.length?'<div class="ok"><h2>✅ 판매중지인데 지금 재고 있는 상품 '+back.length+'개 — 다시 열어도 됩니다</h2><ul>'
-      +back.map(x=>'<li>'+esc(x.n)+' · '+esc(x.wh)+'</li>').join('')+'</ul></div>':'');
+      +back.map(x=>'<li>'+esc(x.n)+' · '+esc(x.wh)+'</li>').join('')+'</ul></div>':'')
+    +'<div style="font-size:12px;color:var(--sub)">식봄 판매여부는 '+esc(listWhen())+' 기준입니다. 이미 바꾸셨으면 식봄 상품리스트를 새로 받아 아래 「식봄 품절 적용」 ①에 넣어 주세요.</div>';
 }
 function view(){
   const q=key(st.q);
@@ -338,6 +342,8 @@ document.addEventListener('click',async e=>{
   try{ await saveKey('sikbom_map',MAP); $('msg').textContent=to?'매칭 저장됨 → '+MAP[code]:'매칭을 풀었습니다'; all(); }
   catch(err){ MAP[code]=prev; $('msg').textContent='저장 실패: '+err.message; }
 });
+/* 식봄 파일 이름의 받은 시각(_YYYYMMDD_HHMMSS) — 옛 파일이 새 상태를 덮지 않게 비교할 때 쓴다 */
+function fileStamp(n){ const m=String(n||'').match(/_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/); return m?Date.parse(m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':'+m[6]+'+09:00')||0:0; }
 /* 새 식봄 엑셀 — 머리글에 상품명·판매단가가 있는 줄을 찾아 읽고 Supabase 에 통째로 바꿔 저장 */
 $('file').addEventListener('change',async e=>{
   const f=e.target.files[0]; if(!f)return;
@@ -361,7 +367,7 @@ $('file').addEventListener('change',async e=>{
     let shipNew=false; list.forEach(x=>{ if(x[3]&&x[5]&&!SHIP[x[3]]){ SHIP[x[3]]=x[5]; shipNew=true; } });
     if(shipNew) await saveKey('sikbom_ship',SHIP);
     if(!list.length) throw new Error('상품이 한 줄도 없습니다.');
-    LIST={at:Date.now(),file:f.name,rows:list};
+    LIST={at:Date.now(),stamp:fileStamp(f.name)||Date.now(),file:f.name,rows:list};
     await saveKey('sikbom_list',LIST);
     all(); $('msg').textContent=list.length+'개 상품을 읽어 저장했습니다.';
   }catch(err){ $('msg').textContent=err.message; }
@@ -514,6 +520,37 @@ $('b-re').addEventListener('click',async()=>{
    양식 = 식봄 「상품 일괄 수정」 다운로드. 5행 머리글(상품 고유키·상품코드·…·상품명(F)·…·판매여부(AB)), 7행부터 상품, 칸은 inlineStr.
    판정은 위 🚫 칸과 같다(stockOf) — 상품명은 매칭 저장한 이름(MAP)도 본다. */
 let SO=null;
+/* 🔄 식봄 판매여부를 저장 목록(sikbom_list)에 반영 (2026-12-16 홍팀장 「품절 다 내렸는데 상단에 내려야 한다고 계속 떠있다」)
+   맨 위 🚫 안내는 저장 목록의 판매여부를 보는데, 품절 적용(①·②)은 그 목록을 안 건드려 11-08 상태에 멈춰 있었다.
+   ▸ 상품리스트(전체)를 넣으면 목록을 그 파일로 바꾼다. 다만 저장된 상품이 20% 넘게 빠진 파일(일부만 받은 것)이면 줄은 그대로 두고 판매여부만 바꾼다.
+   ▸ 「상품 일괄 수정」 양식·③ 은 판매여부만 바꾼다.
+   🔴 저장은 서버의 지금 목록을 다시 읽고 한다. 읽기 실패면 저장하지 않는다. 저장된 것보다 옛날 파일이면 반영하지 않는다. */
+async function soSync(src,stamp,pick,full){
+  const ms=await within(sb('mailset',{}),45000);
+  let cur=null; try{ cur=JSON.parse((ms.set||{}).sikbom_list||'null'); }catch(e){}
+  if(!cur||!cur.rows||!cur.rows.length) throw new Error('저장된 식봄 목록을 못 읽었습니다. 새로고침 후 다시 해 주세요.');
+  if(stamp&&stamp<(cur.stamp||cur.at||0)) return {old:true};
+  const byCode=new Map(src.rows.map(x=>[x.code||x.n,x])), byName=new Map(src.rows.map(x=>[key(x.n),x]));
+  const find=r=>byCode.get(String(r[0]))||byName.get(key(r[1]));
+  const gone=cur.rows.filter(r=>!find(r)).length;
+  let next;
+  if(full&&gone<=cur.rows.length*0.2){
+    next={at:Date.now(),stamp:stamp||Date.now(),file:src.name,rows:src.rows.map(x=>{ const v=x.vals;
+      return [x.code||x.n,x.n,Number(String(String(v[18]).split('//')[0].split(',').pop()).replace(/[^\d.]/g,''))||0,v[12].split('_')[0],pick(x),v[12]]; })};
+  }else{
+    next=Object.assign({},cur,{stamp:stamp||Date.now(),rows:cur.rows.map(r=>{ const x=find(r); if(!x) return r; const c=r.slice(); c[4]=pick(x); return c; })});
+  }
+  await within(saveKey('sikbom_list',next),30000);
+  LIST=next; all(); return {old:false};
+}
+/* ① 에 넣은 파일의 판매여부를 위쪽 안내에 반영 — 실패해도 품절 파일 만들기는 그대로 된다 */
+async function soLoaded(f){
+  const mine=SO, m0=$('so-msg').textContent;
+  try{
+    const r=await soSync(mine,fileStamp(f.name),x=>x.on,mine.mode==='list');
+    if(SO===mine) $('so-msg').textContent=m0+(r.old?' ⚠️ 저장된 것보다 옛날 파일이라 맨 위 안내에는 반영하지 않았습니다.':' 맨 위 안내도 이 파일 기준으로 바꿨습니다.');
+  }catch(err){ if(SO===mine) $('so-msg').textContent=m0+' ⚠️ 맨 위 안내는 못 바꿨습니다: '+err.message; }
+}
 function soPlan(){
   const back=$('so-back').checked;
   SO.rows.forEach(x=>{
@@ -563,7 +600,7 @@ $('so').addEventListener('change',async e=>{
     if(list){
       if(!list.length) throw new Error('상품리스트에 상품이 한 줄도 없습니다.');
       SO={name:f.name,mode:'list',rows:list};
-      soList(); return;
+      $('so-done').disabled=true; soList(); await soLoaded(f); e.target.value=''; return;
     }
     const zip=await JSZip.loadAsync(buf);
     const sheetPath=Object.keys(zip.files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0];
@@ -578,11 +615,19 @@ $('so').addEventListener('change',async e=>{
     }
     if(!rows.length) throw new Error('양식에 상품이 한 줄도 없습니다.');
     SO={name:f.name,mode:'edit',zip,sheetPath,xml,rows};
-    soList();
-  }catch(err){ SO=null; soList(); $('so-msg').textContent=err.message; }
+    $('so-done').disabled=true; soList(); await soLoaded(f);
+  }catch(err){ SO=null; $('so-done').disabled=true; soList(); $('so-msg').textContent=err.message; }
   e.target.value='';
 });
-$('so-back').addEventListener('change',()=>{ if(SO) soList(); });
+$('so-back').addEventListener('change',()=>{ if(SO){ SO.made=null; $('so-done').disabled=true; soList(); } });
+$('so-done').addEventListener('click',async()=>{
+  if(!SO||!SO.made) return;
+  const mine=SO, made=mine.made; $('so-done').disabled=true; $('so-msg').textContent='맨 위 안내에 반영하는 중입니다…';
+  try{
+    await soSync(mine,0,x=>made.get(x),false);
+    if(SO===mine){ SO=null; soList(); $('so-msg').textContent='반영했습니다 — 맨 위 안내가 지금 식봄 상태로 바뀌었습니다.'; }
+  }catch(err){ if(SO===mine){ $('so-done').disabled=false; $('so-msg').textContent='반영하지 못했습니다: '+err.message; } }
+});
 $('so-out').addEventListener('click',async()=>{
   if(!SO) return;
   try{
@@ -620,7 +665,8 @@ $('so-out').addEventListener('click',async()=>{
     }
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=fname;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-    $('so-msg').textContent='파일을 만들었습니다 — 상품 '+SO.rows.length+'개 중 '+ch.length+'개 판매여부 변경. 식봄 [상품 일괄 수정]에 그대로 올리면 됩니다.';
+    $('so-msg').textContent='파일을 만들었습니다 — 상품 '+SO.rows.length+'개 중 '+ch.length+'개 판매여부 변경. 식봄 [상품 일괄 수정]에 올린 뒤 [③ 식봄에 올렸습니다]를 눌러 주세요.';
+    SO.made=new Map(SO.rows.map(x=>[x,x.to])); $('so-done').disabled=false;   // 파일에 실제로 넣은 값
   }catch(err){ $('so-msg').textContent='파일을 만들지 못했습니다: '+err.message; }
 });
 /* ══ 🗂 탭 ══ */
