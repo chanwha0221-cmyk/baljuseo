@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-16e';
+  var QTYB_VER = '2026-12-16f';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4968,7 +4968,7 @@
      · 못 잡는 동안(잠김·다 나감)은 마감 뒤 한 번, 다음 날 아침 한 번 대기를 건다. 증량요청은 안 보낸다.
      · 우리 칸이 늘어난 만큼(직접 잡음·대기로 받음·손으로 잡음) 세어 서버에 알린다 → 폰 알림·비서. 목표를 채우면 멈춘다.
      · 사람이 일부러 줄인 수량은 다시 안 채운다(세어 둔 got 은 안 줄인다).
-     · 당일 상품은 06~16시에만 직접 잡고, 마감 뒤·밤엔 내일 몫 대기만 건다 — 끝난 판 잔여를 잡지 않게.
+     · 당일 상품도 17시 뒤에 열려 있으면 내일 몫이니 바로 잡는다(12-16 홍팀장 «5시 이후에 열리면 내일 나온다는 거니까 그냥 잡아»). 16시대만 대기 — 끝난 판 잔여를 잡지 않게.
      · 📌 수동 잡기(qtybWatch)와 섞지 않는다 — 그건 여러 탭이 이어받아 알림이 두 번 간다. */
   var STD = { list: [], busy: false, last: 0, scan: 0, sending: false, mem: {} };
   try { STD.mem = JSON.parse(localStorage.getItem('qtybStd') || '{}') || {}; } catch (e) {}
@@ -5005,7 +5005,7 @@
       row = Object.assign({}, row, { co: c });
     }
     var tab = whTab(row), h = kstHour(), m = STD.mem[x.id] || (STD.mem[x.id] = { pend: 0 });
-    var off = row.kind === '당일' && !(h >= 6 && h < 16), slot = stdSlot(h);   // off = 오늘 판은 끝났다(대기만)
+    var off = row.kind === '당일' && h === 16, slot = stdSlot(h);   // off = 오늘 판이 막 끝난 16시대(대기만)
     return freshRow(row).then(function (f) {
       if (m.lm == null) { m.lm = f.mine; stdSave(); }                                  // 처음 본 값 = 기준선
       if (f.mine > m.lm) { m.pend += f.mine - m.lm; afSay('📌 ' + x.name + ' +' + (f.mine - m.lm) + '개'); }
