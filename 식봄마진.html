@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.15</title>
+<title>식봄 마진판 v1.16</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -799,10 +799,11 @@ function nbChips(){
   if(!MCROWS.length){ $('nb-whs').innerHTML=''; return; }
   /* 숫자 = 아직 식봄에 안 올린 상품 수 (2026-12-16 홍팀장 「41개로 계속 떠 있으면 또 만들 수도 있잖아」 — 예전엔 창고 전체 수라 다 올린 경기도 41 로 떴다).
      아래 표와 같은 기준으로 세고, 처음부터 체크를 푸는 상품(NB_SKIP)은 안 센다. */
-  const reg=nbRegistered(), cnt={};
+  const reg=nbRegistered(), cnt={}, wait={};   // wait = 재고·원가가 없어 못 올린 상품이 있는 창고
   MCROWS.forEach(r=>{ const w=String(r.wh||'').trim(); if(!w) return; if(!(w in cnt)) cnt[w]=0;
-    const k=key(r.n); if(reg.has(k)||stockOf(r.n)==='zero'||!(Number(r.cost)>0)||(NB_SKIP[w]||[]).some(n=>key(n)===k)) return; cnt[w]++; });
-  $('nb-whs').innerHTML=Object.keys(cnt).sort((a,b)=>a.localeCompare(b,'ko')).map(w=>'<button class="chip" data-nbwh="'+esc(w)+'" aria-pressed="'+(NB.wh===w)+'" title="'+(cnt[w]?'아직 식봄에 안 올린 상품 '+cnt[w]+'개':'올릴 상품을 다 올렸습니다')+'">'+esc(w)+' <span style="opacity:.6">'+(cnt[w]?'새로 '+cnt[w]:'✅ 다 올림')+'</span></button>').join('');
+    const k=key(r.n); if(reg.has(k)||(NB_SKIP[w]||[]).some(n=>key(n)===k)) return;
+    if(stockOf(r.n)==='zero'||!(Number(r.cost)>0)){ wait[w]=1; return; } cnt[w]++; });
+  $('nb-whs').innerHTML=Object.keys(cnt).sort((a,b)=>a.localeCompare(b,'ko')).map(w=>'<button class="chip" data-nbwh="'+esc(w)+'" aria-pressed="'+(NB.wh===w)+'" title="'+(cnt[w]?'아직 식봄에 안 올린 상품 '+cnt[w]+'개':wait[w]?'남은 상품은 재고나 원가가 없습니다':'올릴 상품을 다 올렸습니다')+'">'+esc(w)+' <span style="opacity:.6">'+(cnt[w]?'새로 '+cnt[w]:wait[w]?'재고 없음':'✅ 다 올림')+'</span></button>').join('');
 }
 function nbRender(){
   nbChips();
