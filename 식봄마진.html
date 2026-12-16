@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.11</title>
+<title>식봄 마진판 v1.12</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -90,6 +90,7 @@ tr.loss{background:var(--bad-soft)}
 .nb td.num,.nb th.num{text-align:right}
 .nb .catin{font:inherit;font-size:12px;width:280px;padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink)}
 .nb .catin.miss{border-color:var(--bad)}
+.nb .catin.guess{border-color:var(--accent);background:var(--accent-soft)}
 .nb .wtin{font:inherit;font-size:12px;width:80px;padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink)}
 .nb .wtin.miss{border-color:var(--bad);background:var(--bad-soft)}
 #catpop{position:absolute;z-index:50;max-height:300px;overflow:auto;min-width:300px;background:var(--panel);border:1px solid var(--accent);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:12.5px}
@@ -122,12 +123,13 @@ tr.loss{background:var(--bad-soft)}
       <div class="note">
         <div>창고를 누르면 그 창고 <b>상시 상품 중 식봄에 아직 없고, 재고가 있고, 원가가 있는 것</b>만 나옵니다. 체크된 상품만 양식에 들어갑니다.</div>
         <div><b>가격</b> 매입단가 = masterc 원가 · 판매단가·정가 = 수수료 8% 빼고 마진 <b>12%</b> 이상(위 마진판과 같은 공식, 100원 단위). 기초재고량은 999.</div>
-        <div><b>카테고리</b> 상품명으로 골라 넣었습니다 — 빨간 칸은 못 고른 것이라 직접 골라야 양식에 들어갑니다.</div>
+        <div><b>카테고리</b> 상품명으로 골라 넣었습니다 — 빨간 칸은 못 고른 것입니다. [🏷 빈 카테고리 채우기]를 누르면 상품명·원산지로 예상해 채우고 색으로 표시합니다 — 다르면 그 칸을 눌러 바꾸세요.</div>
       </div>
       <div id="nb-whs" class="bar"></div>
       <div class="steps">
         <label>택배 배송비명 <input type="text" id="nb-ship" placeholder="식봄 [배송 정보 설정]에 있는 이름"></label>
         <button class="btn ghost" id="nb-all">전체 선택 / 해제</button>
+        <button class="btn" id="nb-fill" disabled>🏷 빈 카테고리 채우기</button>
         <button class="btn" id="nb-out" disabled>📥 대량 등록 양식 만들기</button>
         <span class="msg" id="nb-msg">창고를 골라 주세요.</span>
       </div>
@@ -685,6 +687,10 @@ const CATS={"채소.과일":{"신선채소":["쌈채소","열매채소","잎줄�
 const SEA='생선.해산물.건어물';
 /* 상품명 → 카테고리. 위에서부터 처음 맞는 것. 못 맞추면 '' (빨간 칸 — 직접 고른다) */
 const CAT_RULES=[
+  /* 2026-12-16 경기창고 — 아래 일반 규칙이 잘못 잡던 것(회오리감자→생오리, 닭날개→조각 계육 …) */
+  [/회오리감자|맛감자|감자튀김/, '냉장.냉동.간편식|튀김류.냉동식품|감자튀김'], [/숄더[랙렉]/, '오리.양.염소|양 세절|숄더랙'],
+  [/닭안창살/, '닭고기|세절 국내산|특수부위'], [/닭날개/, '닭고기|세절 국내산|날개'],
+  [/제육|돼지왕구이/, '돼지고기|세절 국내산|양념육'], [/돼지갈비/, '돼지고기|세절 국내산|돈갈비'],
   [/소스/, '소스.양념.육수|기타 소스류|기타 소스류'], [/초장|초고추장/, '장류.조미료.식용유|간장.고추장.초고추장|초고추장'],
   [/와사비|고추냉이/, '장류.조미료.식용유|고춧가루.후추.와사비.겨자.향신료|와사비'], [/칼국수|국수|우동|냉면|소면/, '면류.가공식품|국수.냉면.우동류|국수'],
   [/탕|국밥|찌개|전골|곰탕|해신탕/, '냉장.냉동.간편식|찌개.국.탕류|탕'],
@@ -718,7 +724,7 @@ const CAT_RULES=[
   [/등갈비/, '돼지고기|원물 국내산|등갈비'], [/갈매기/, '돼지고기|세절 국내산|갈매기살'], [/앞다리/, '돼지고기|세절 국내산|앞다리'],
   [/뒷다리/, '돼지고기|세절 국내산|뒷다리'], [/한돈|돼지|돈갈비/, '돼지고기|세절 국내산|특수부위(기타)'],
   [/닭발/, '닭고기|세절 국내산|닭발'], [/닭가슴/, '닭고기|세절 국내산|닭가슴살'], [/닭다리|북채/, '닭고기|세절 국내산|닭다리살'], [/닭/, '닭고기|세절 국내산|조각.절단 계육'],
-  [/오리/, '오리.양.염소|오리 세절|생오리'], [/염소/, '오리.양.염소|염소 세절|지육'], [/양고기|양갈비|램/, '오리.양.염소|양 세절|양정육'],
+  [/오리(?!지널)/, '오리.양.염소|오리 세절|생오리'], [/염소/, '오리.양.염소|염소 세절|지육'], [/양고기|양갈비|램/, '오리.양.염소|양 세절|양정육'],
   [/계란|달걀/, '계란.알류|일반란|일반란기타'], [/메추리알/, '계란.알류|가공란|깐메추리알'],
   [/떡/, '면류.가공식품|빵.떡|떡'], [/두부/, '면류.가공식품|두부.묵.곤약|두부'], [/김$|김 |곱창김|조미김/, '면류.가공식품|김.돌자반.부각.튀각|조미김'],
   [/사과|배$|배 /, '채소.과일|신선과일|사과.배'], [/망고|키위|레몬|오렌지|자몽|바나나|체리/, '채소.과일|신선과일|외국과일'],
@@ -728,7 +734,44 @@ const CAT_RULES=[
   [/고추|오이|호박|가지|토마토|파프리카/, '채소.과일|신선채소|열매채소'],
 ];
 function catOk(p){ const [a,b,c]=p.split('|'); return !!(CATS[a]&&CATS[a][b]&&CATS[a][b].indexOf(c)>=0); }
-function catGuess(n){ for(const [re,p] of CAT_RULES){ if(re.test(n)&&catOk(p)) return p; } return ''; }
+function catGuess(n){ for(const [re,p] of CAT_RULES){ if(re.test(n)&&catOk(p)) return catOrigin(n,p); } return ''; }
+/* 🌏 돼지·닭은 카테고리가 국내산/수입산으로 나뉜다 → 스펙의 원산지가 외국이면 수입산 칸으로 (2026-12-16: 스페인 삼겹살·덴마크 닭날개가 국내산으로 들어가고 있었다) */
+function specOf(n){ return (STK&&STK.spec[key(n)])||''; }
+const ABROAD=/호주|미국|뉴질랜드|캐나다|스페인|오스트리아|덴마크|독일|네덜란드|프랑스|벨기에|폴란드|헝가리|칠레|멕시코|브라질|태국|중국|수입/;
+const HOME=/국내산|한우|한돈|(^|[^가-힣])국산/;   // «미국산·중국산» 에도 «국산» 이 들어 있다
+function isAbroad(n){
+  const s=specOf(n), o=s.match(/원산지\s*[:：]\s*([^\n※]+)/);
+  if(o&&HOME.test(o[1])) return false;
+  if(o&&ABROAD.test(o[1])) return true;
+  const m=s.match(/(?:돈육|돼지고기|닭고기|계육|소고기|쇠고기|우육)[^()\n,]{0,12}\(([^)]*)\)/); return !!(m&&!HOME.test(m[1])&&ABROAD.test(m[1]));
+}
+function catOrigin(n,p){
+  if(!/^(돼지고기|닭고기)\|\S+ 국내산\|/.test(p)||!isAbroad(n)) return p;
+  const q=p.replace(' 국내산|',' 수입산|').replace(/수입산\|날개$/,'수입산|통날개'); return catOk(q)?q:p;
+}
+/* 🏷 빈 카테고리 채우기 (2026-12-16 홍팀장 「카테고리 비어 있으면 상품등록이 안 된다, 니가 예상해서 채워라」)
+   자동 규칙(CAT_RULES)이 못 고른 것만 여기서 «예상» 으로 채운다 — 누를 때만 돌고, 채운 칸은 색으로 표시한다.
+   소고기는 한우/수입산을 스펙에서 확인한 것만 채운다(국내산이라고만 적힌 것은 육우일 수 있어 비워 둔다). 세트·포장처럼 정할 수 없는 것도 비워 둔다. */
+const FILL_RULES=[
+  [/메추리(?!알)/, '닭고기|원물 국내산|통닭'], [/양 ?티본/, '오리.양.염소|양 세절|티본'], [/쯔란/, '장류.조미료.식용유|고춧가루.후추.와사비.겨자.향신료|향신료'],
+  [/해장국|된장볼/, '냉장.냉동.간편식|찌개.국.탕류|국'], [/수제비/, '냉장.냉동.간편식|분식류|수제비'], [/짜장면|짬뽕/, '면류.가공식품|파스타.당면.쫄면.기타|기타'],
+  [/찜 양념/, '소스.양념.육수|기타 소스류|기타 소스류'], [/창난젓/, '반찬류|젓갈류|창란젓'], [/동치미/, '반찬류|김치|국내산 김치'],
+  [/하모/, SEA+'|생선류|장어'], [/능성|아구|간재미|다랑어/, SEA+'|생선류|기타'], [/피데기/, SEA+'|멸치.어포.건어물|건오징어'], [/백진미|노가리/, SEA+'|멸치.어포.건어물|기타 건어물'],
+  [/석화|하프[셀쉘]|고동/, SEA+'|조개류|기타'], [/동백하/, SEA+'|새우.게.해산물|새우'],
+  [/특란/, '계란.알류|일반란|XL(특란)'], [/유정란/, '계란.알류|일반란|일반란기타'], [/인절미/, '면류.가공식품|빵.떡|떡'],
+  [/황금향/, '채소.과일|신선과일|제철과일'], [/월동무|콜라비/, '채소.과일|신선채소|뿌리채소'], [/케일/, '채소.과일|신선채소|쌈채소'], [/청갓/, '채소.과일|신선채소|잎줄기채소'], [/옥수수/, '채소.과일|신선채소|열매채소'],
+  [/가브리살/, '돼지고기|세절 국내산|등심덧살'], [/전지슬라이스/, '돼지고기|세절 국내산|앞다리'], [/후지슬라이스/, '돼지고기|세절 국내산|뒷다리'], [/도래창|오소리/, '돼지고기|세절 국내산|내장'], [/뒷고기/, '돼지고기|세절 국내산|특수부위(기타)'],
+  [/고무장갑/, '주방용품|고무장갑.수세미.행주|고무장갑'], [/주방세제/, '주방용품|주방세제|소용량'], [/치약|가글/, '일반용품|욕실용품|구강용품'], [/핸드워시/, '일반용품|욕실용품|욕실비품'],
+];
+const BEEF_CUTS=[[/양념/,'양념육'],[/불고기/,'불고기용'],[/갈비/,'갈비'],[/안심/,'안심'],[/살치/,'살치살'],[/부채/,'부채살'],[/채끝/,'채끝'],[/토시/,'토시살'],[/안창/,'안창살'],[/업진/,'삼겹양지|양지'],[/립아이/,'등심'],[/뭉티기|육회/,'우둔(홍두깨살)'],[/보섭/,'설도'],[/소머리/,'머릿고기'],[/치마살|본살/,'특수부위(기타)']];
+function catFill(n){
+  if(/세트|선물|포장|1\+1/.test(n)&&!/인절미/.test(n)) return '';
+  for(const [re,p] of FILL_RULES) if(re.test(n)&&catOk(p)) return catOrigin(n,p);
+  const s=specOf(n); if(/돼지|돈육|한돈/.test(n+s)) return '';
+  const han=/한우/.test(n+s), side=han?'세절 한우':isAbroad(n)?'세절 수입산':''; if(!side) return '';
+  for(const [re,cs] of BEEF_CUTS) if(re.test(n)) for(const c of cs.split('|')) if(catOk('소고기|'+side+'|'+c)) return '소고기|'+side+'|'+c;
+  return '';
+}
 const CAT_OPTS=(()=>{ let h='<option value="">— 카테고리 고르기 —</option>'; for(const a in CATS){ h+='<optgroup label="'+esc(a)+'">'; for(const b in CATS[a]) for(const c of CATS[a][b]) h+='<option value="'+esc(a+'|'+b+'|'+c)+'">'+esc(b+' › '+c)+'</option>'; h+='</optgroup>'; } return h; })();
 /* 판매규격 — 상품명 맨 뒤 무게(1kg·500g·2.5kg), 없으면 개수(5미·20마리·10개입·1팩), 그것도 없으면 1팩 */
 function specSize(n){
@@ -742,13 +785,15 @@ function weightOf(n){
   const pick=s=>{ const w=[...String(s||'').matchAll(/(\d+(?:\.\d+)?)\s*(kg|g)(?![a-z])/gi)]; if(!w.length) return ''; const m=w[w.length-1]; return m[1]+m[2].toLowerCase(); };
   const a=pick(n); if(a) return a;
   const s=(STK&&STK.spec[key(n)])||''; const line=(s.split('\n').find(l=>/중량/.test(l))||'');
-  return pick(line);
+  return pick(line.split('(')[0])||pick(line);   // 「800g(10개, 1개 80g)」 은 800g — 괄호 안 낱개 무게를 잡지 않게 (2026-12-16 회오리감자)
 }
 function originOf(n){
   const s=(STK&&STK.spec[key(n)])||''; const m=s.match(/원산지\s*[:：]\s*([^\n※]+)/);
   const v=m?m[1].trim().replace(/\s+/g,' '):''; return v&&v.length<=40?v:'상품 상세정보 참고';
 }
-const NB={wh:'',rows:[],off:new Set(),cat:{},wt:{}};
+const NB={wh:'',rows:[],off:new Set(),cat:{},wt:{},guess:new Set()};
+/* ☐ 처음부터 체크를 풀어 두는 상품 — 2026-12-16 홍팀장 「경기창고 쯔란은 빼자, 강정소스도 빼고」. 넣고 싶으면 체크만 다시 하면 된다. */
+const NB_SKIP={'경기':['맛상 쯔란 1팩','맛상 문방구 강정소스 1팩']};
 function nbRegistered(){ const s=new Set(); (LIST&&LIST.rows||[]).forEach(r=>{ s.add(key(r[1])); }); Object.values(MAP).forEach(v=>{ if(v) s.add(key(v)); }); return s; }
 function nbChips(){
   if(!MCROWS.length){ $('nb-whs').innerHTML=''; return; }
@@ -774,12 +819,13 @@ function nbRender(){
     return '<tr class="'+(on?'':'unchk')+'"><td><input type="checkbox" data-nbk="'+esc(k)+'"'+(on?' checked':'')+'></td><td>'+esc(x.n)+'</td>'
       +'<td class="num">'+won(x.c)+'</td><td class="num"><b>'+won(x.p)+'</b></td><td class="num">'+pct(x.rate)+'</td><td>'+(x.tax==='y'?'과세':'면세')+'</td>'
       +'<td>'+esc(x.size)+'</td><td><input class="wtin'+(x.wt?'':' miss')+'" data-nbwt="'+esc(k)+'" value="'+esc(x.wt)+'" placeholder="예: 1kg"></td><td>'+esc(x.org)+'</td>'
-      +'<td><input class="catin'+(x.cat?'':' miss')+'" data-nbcat="'+esc(k)+'" value="'+esc(catLabel(x.cat))+'" placeholder="🔍 카테고리 검색 (예: 양고기)" autocomplete="off"></td></tr>';
+      +'<td><input class="catin'+(x.cat?(NB.guess.has(k)?' guess':''):' miss')+'" data-nbcat="'+esc(k)+'" value="'+esc(catLabel(x.cat))+'" placeholder="🔍 카테고리 검색 (예: 양고기)" autocomplete="off"></td></tr>';
   }).join('')||'<tr><td colspan="10" style="text-align:center;color:var(--sub)">이 창고엔 새로 올릴 상시 상품이 없습니다.</td></tr>';
   const sel=NB.rows.filter(x=>!NB.off.has(key(x.n)));
   const noCat=sel.filter(x=>!x.cat), noWt=sel.filter(x=>!x.wt);
   const ok=sel.filter(x=>x.cat&&x.wt).length;
   $('nb-out').disabled=!ok;
+  const empty=NB.rows.filter(x=>!x.cat).length; $('nb-fill').disabled=!empty; $('nb-fill').textContent='🏷 빈 카테고리 채우기'+(empty?' ('+empty+'개)':'');
   $('nb-out').textContent='📥 대량 등록 양식 만들기 ('+ok+'개)';
   $('nb-msg').innerHTML=esc(NB.wh)+' — 후보 '+NB.rows.length+'개 · 체크 '+sel.length+'개'
     +(noCat.length?' · ⚠️ 카테고리 비어 있는 '+noCat.length+'개':'')
@@ -787,7 +833,13 @@ function nbRender(){
   $('nb-skip').innerHTML=[['이미 식봄에 있음',skip.reg],['재고 없음',skip.zero],['원가 없음',skip.cost]].filter(a=>a[1].length)
     .map(a=>'<div><b>빠진 것 · '+a[0]+' '+a[1].length+'개</b> '+a[1].map(esc).join(' · ')+'</div>').join('');
 }
-$('nb-whs').addEventListener('click',e=>{ const b=e.target.closest('[data-nbwh]'); if(!b) return; NB.wh=b.dataset.nbwh; NB.off=new Set(); nbRender(); });
+$('nb-whs').addEventListener('click',e=>{ const b=e.target.closest('[data-nbwh]'); if(!b) return; NB.wh=b.dataset.nbwh; NB.off=new Set((NB_SKIP[NB.wh]||[]).map(key)); nbRender(); });
+$('nb-fill').addEventListener('click',()=>{
+  const left=[]; let done=0;
+  NB.rows.filter(x=>!x.cat).forEach(x=>{ const p=catFill(x.n), k=key(x.n); if(p){ NB.cat[k]=p; NB.guess.add(k); done++; } else left.push(x.n); });
+  nbRender();
+  $('nb-msg').innerHTML+='<br>🏷 카테고리 '+done+'개를 예상해서 채웠습니다 — 색칠된 칸을 한 번 봐 주세요.'+(left.length?' <b style="color:var(--bad)">못 정한 '+left.length+'개는 직접 골라 주세요:</b> '+left.map(esc).join(' · '):'');
+});
 $('nb-tb').addEventListener('change',e=>{
   const c=e.target.closest('[data-nbk]'), w=e.target.closest('[data-nbwt]');
   if(c){ c.checked?NB.off.delete(c.dataset.nbk):NB.off.add(c.dataset.nbk); nbRender(); }
@@ -832,7 +884,7 @@ $('nb-tb').addEventListener('keydown',e=>{
 });
 POP.addEventListener('mousedown',e=>{
   const d=e.target.closest('[data-p]'); if(!d||!POP_IN) return; e.preventDefault();
-  NB.cat[POP_IN.dataset.nbcat]=d.dataset.p; POP.hidden=true; POP_IN=null; nbRender();
+  NB.cat[POP_IN.dataset.nbcat]=d.dataset.p; NB.guess.delete(POP_IN.dataset.nbcat); POP.hidden=true; POP_IN=null; nbRender();
 });
 $('nb-all').addEventListener('click',()=>{ if(!NB.wh) return; const any=NB.rows.some(x=>!NB.off.has(key(x.n))); NB.off=any?new Set(NB.rows.map(x=>key(x.n))):new Set(); nbRender(); });
 $('nb-ship').addEventListener('change',async e=>{
