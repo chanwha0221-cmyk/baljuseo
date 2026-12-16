@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-16c';
+  var QTYB_VER = '2026-12-16d';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4962,6 +4962,97 @@
       } else if (dot) dot.textContent = s.hold ?('🤖⛔ 막힘 ' + String(s.hold.at).slice(11, 16) + ' ' + s.hold.step + ' — 10분마다 다시 시도') : '🤖 켜짐 · 대기';
     }).catch(function () {});
   }
+  /* 📌 상시 잡기 (2026-12-16 홍팀장 「재고 뜨면 잡는 상품으로 인식해주고 비서에도 · 나한테 알림으로」)
+     목록은 비서 [↩️ 업체 회신할 것] → 서버. 🤖 자동 탭 한 곳에서만 1초마다 보고(밤 1분), 재고가 뜨면 목표까지 잡는다.
+     · 못 잡는 동안(잠김·다 나감)은 판마다 한 번 대기를 건다. 증량요청은 안 보낸다.
+     · 우리 칸이 늘어난 만큼(직접 잡음·대기로 받음·손으로 잡음) 세어 서버에 알린다 → 폰 알림·비서. 목표를 채우면 멈춘다.
+     · 사람이 일부러 줄인 수량은 다시 안 채운다(세어 둔 got 은 안 줄인다).
+     · 당일 상품은 06~16시. 그 뒤엔 창고 판이 새로 바뀐 때(군산28 → 29)만 — 끝난 판 잔여를 잡지 않게.
+     · 📌 수동 잡기(qtybWatch)와 섞지 않는다 — 그건 여러 탭이 이어받아 알림이 두 번 간다. */
+  var STD = { list: [], busy: false, last: 0, scan: 0, sending: false, mem: {} };
+  try { STD.mem = JSON.parse(localStorage.getItem('qtybStd') || '{}') || {}; } catch (e) {}
+  function stdSave() { try { localStorage.setItem('qtybStd', JSON.stringify(STD.mem)); } catch (e) {} }
+  function stdWant(qty, got, f) { return Math.max(0, Math.min(qty - got, qty - Math.max(0, f.mine - f.used))); }
+  function stdTime(kind, tab, dayTab, h) { return kind !== '당일' || (h >= 6 && h < 16) || !!(dayTab && tab !== dayTab); }
+  function stdLoad() {
+    if (!autoTab()) { STD.list = []; return; }
+    afApi('stdget').then(function (j) {
+      if (!j || !j.ok) return;
+      STD.list = (j.list || []).map(function (x) { return { id: x.id, key: nk(x.n), name: x.n, qty: +x.qty, got: +x.got }; });
+      stdSend();
+    }).catch(function () {});
+  }
+  function stdSend() {                                   // 못 보낸 것은 적어 두고 1분마다 다시 보낸다
+    if (STD.sending) return;
+    var id = Object.keys(STD.mem).filter(function (k) { return STD.mem[k].pend > 0; })[0]; if (!id) return;
+    var m = STD.mem[id];
+    if (!m.rid) { m.rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); m.sendN = m.pend; stdSave(); }
+    STD.sending = true;
+    var n = m.sendN, ok = false;
+    afApi('stdgot', { id: id, add: n, rid: m.rid }).then(function (j) {
+      if (!j || !j.ok) throw new Error((j && j.error) || '응답 없음');
+      m.pend = Math.max(0, m.pend - n); m.rid = ''; m.sendN = 0; stdSave(); ok = true;
+      STD.list.forEach(function (x) { if (x.id === id) x.got = +j.got; });
+    }).catch(function (e) { afSay('📌 상시 잡기 알림 못 보냄 — 1분 뒤 다시 (' + (e.message || e) + ')'); })
+      .then(function () { STD.sending = false; if (ok) stdSend(); });
+  }
+  function stdOne(x) {
+    var row = IDX && IDX[x.key]; if (!row) return Promise.resolve();
+    if (!row.co) {
+      var c = ''; Object.keys(IDX).some(function (k) { c = IDX[k].co || ''; return !!c; });
+      if (!c) return Promise.resolve();
+      row = Object.assign({}, row, { co: c });
+    }
+    var tab = whTab(row), h = kstHour(), m = STD.mem[x.id] || (STD.mem[x.id] = { pend: 0 });
+    if (h >= 6 && h < 16 && m.dayTab !== tab) { m.dayTab = tab; stdSave(); }
+    if (!stdTime(row.kind, tab, m.dayTab, h)) return Promise.resolve();
+    return freshRow(row).then(function (f) {
+      if (m.tab !== tab) { m.tab = tab; m.lm = f.mine; m.fb = 0; stdSave(); }          // 새 판 = 기준선
+      if (f.mine > m.lm) { m.pend += f.mine - m.lm; afSay('📌 ' + x.name + ' +' + (f.mine - m.lm) + '개'); }
+      if (f.mine !== m.lm) { m.lm = f.mine; stdSave(); stdSend(); }
+      var need = stdWant(x.qty, x.got + (m.pend || 0), f);
+      if (!need) return;
+      var add = f.open ? Math.min(need, f.left) : 0;
+      if (add > 0)
+        return qpost({ do: 'set', tab: tab, nkey: row.key, co: row.co, val: f.mine + add, name: row.name, how: 'pop' }).then(function () {
+          m.lm = f.mine + add; m.pend = (m.pend || 0) + add; stdSave(); stdSend();
+          afSay('📌 ' + hhmm() + ' ' + x.name + ' 상시 잡기 ' + f.mine + ' → ' + (f.mine + add));
+          try { if (window.Notification && Notification.permission === 'granted') new Notification('📌 수량 잡았습니다', { body: x.name + ' ' + (f.mine + add) + '개', tag: 'qtyb-std-' + x.id }); } catch (e) {}
+          var un = Math.min(add, f.wait);                                              // 두 번 받지 않게 그만큼 대기를 무른다
+          if (un > 0) return unN('unwait', f.waitList, un);
+        });
+      if (!m.fb && f.wait < need) {
+        m.fb = 1; stdSave();
+        return qpost({ do: 'wait', tab: tab, nkey: row.key, co: row.co, qty: need })
+          .then(function () { afSay('📌 ' + x.name + ' 대기 ' + f.wait + ' → ' + need); });
+      }
+    });
+  }
+  function stdTick() {
+    if (STD.busy || !STD.list.length || !autoTab()) return;
+    var h = kstHour(), gap = (h >= FAST_DAY_H[0] && h < FAST_DAY_H[1]) ? 1000 : FAST_NIGHT_MS;
+    if (Date.now() - STD.last < gap - 50) return;
+    STD.busy = true; STD.last = Date.now();
+    var p = Promise.resolve();
+    if (Date.now() - STD.scan > 60000) {                 // 1분마다 그 창고만 다시 읽는다 — 판이 바뀌어 안 보이면 전부
+      STD.scan = Date.now();
+      var tabs = {}, lost = !haveIdx();
+      STD.list.forEach(function (x) { var r = IDX && IDX[x.key]; if (r) tabs[whTab(r)] = 1; else lost = true; });
+      var seen = {};
+      p = lost ? scanAll() : Object.keys(tabs).reduce(function (q, t) {
+        return q.then(function () { return fetchSec(t); }).then(function (rows) { rows.forEach(function (r) { IDX[r.key] = r; WHMAP[r.key] = t; seen[r.key] = 1; }); });
+      }, p).then(function () { if (STD.list.some(function (x) { return !seen[x.key]; })) { SCAN_CACHE = {}; return scanAll(); } });
+    }
+    p.then(function () {
+      return STD.list.reduce(function (q, x) {
+        return q.then(function () { return stdOne(x); }).catch(function (e) { try { console.debug('[qtyb] 상시 잡기', x.name, e && e.message || e); } catch (_) {} });
+      }, Promise.resolve());
+    }).catch(function () {}).then(function () { STD.busy = false; });
+  }
+  if (window.__QTYB_STD) window.__QTYB_STD.forEach(clearInterval);
+  window.__QTYB_STD = [setInterval(stdLoad, 60 * 1000), setInterval(stdTick, 500)];
+  setTimeout(stdLoad, 9000);
+
   if (window.__QTYB_AF) clearInterval(window.__QTYB_AF);
   window.__QTYB_AF = setInterval(afTick, 60 * 1000);
   setTimeout(afTick, 8000);
