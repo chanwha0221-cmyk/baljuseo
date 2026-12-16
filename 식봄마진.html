@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.16</title>
+<title>식봄 마진판 v1.17</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -689,6 +689,8 @@ const SEA='생선.해산물.건어물';
 const CAT_RULES=[
   /* 2026-12-16 경기창고 — 아래 일반 규칙이 잘못 잡던 것(회오리감자→생오리, 닭날개→조각 계육 …) */
   [/회오리감자|맛감자|감자튀김/, '냉장.냉동.간편식|튀김류.냉동식품|감자튀김'], [/숄더[랙렉]/, '오리.양.염소|양 세절|숄더랙'],
+  /* 2026-12-16 군산창고 — «굴비»가 «굴» 때문에 조개류, «맛있게»가 «게» 때문에 게, «호박엿»이 호박 때문에 채소로 가던 것 */
+  [/굴비/, SEA+'|생선류|조기'], [/호박엿/, '스낵.안주류|캔디.젤리.초코렛.껌|캔디'], [/양태채/, SEA+'|멸치.어포.건어물|기타 건어물'], [/뚝배기불고기/, '냉장.냉동.간편식|찌개.국.탕류|탕'], [/돼지막창/, '돼지고기|세절 국내산|내장'],
   [/닭안창살/, '닭고기|세절 국내산|특수부위'], [/닭날개/, '닭고기|세절 국내산|날개'],
   [/제육|돼지왕구이/, '돼지고기|세절 국내산|양념육'], [/돼지갈비/, '돼지고기|세절 국내산|돈갈비'],
   [/소스/, '소스.양념.육수|기타 소스류|기타 소스류'], [/초장|초고추장/, '장류.조미료.식용유|간장.고추장.초고추장|초고추장'],
@@ -781,15 +783,30 @@ function specSize(n){
 }
 /* ⚖️ 판매중량 (H열) — 식봄 택배배송비가 「중량별 배송비」면 필수 (2026-11-08 첫 업로드 19건 전부 오류).
    상품명 맨 뒤 무게(kg·g) → 없으면 스펙 「중량/사이즈」 줄의 무게 → 그래도 없으면 '' (빨간 칸 — 직접 넣어야 양식에 들어간다) */
+/* 2026-12-16 군산창고 — ① 중량 줄에 무게가 없으면 구성 줄(「5마리 900g급」)에서 ② «손질 전·원물» 무게는 안 쓴다 ③ «1미당 200g» 은 마리 수를 곱한다
+   ④ 구성이 여러 가지인 세트는 총중량이 안 적혀 있으면 비워 둔다(낱개 하나의 무게가 들어가 배송비가 틀어졌다). */
 function weightOf(n){
   const pick=s=>{ const w=[...String(s||'').matchAll(/(\d+(?:\.\d+)?)\s*(kg|g)(?![a-z])/gi)]; if(!w.length) return ''; const m=w[w.length-1]; return m[1]+m[2].toLowerCase(); };
   const a=pick(n); if(a) return a;
-  const s=(STK&&STK.spec[key(n)])||''; const line=(s.split('\n').find(l=>/중량/.test(l))||'');
-  return (/\([^)]*1\s*개\s*(당\s*)?\d/.test(line)&&pick(line.split('(')[0]))||pick(line);   // 「800g(10개, 1개 80g)」 은 800g — 괄호 안 낱개 무게를 잡지 않게 (2026-12-16 회오리감자)
+  const L=specOf(n).split('\n'), line=L.find(l=>/중량/.test(l))||'', make=L.find(l=>/구성/.test(l))||'';
+  if(/\([^)]*1\s*개\s*(당\s*)?\d/.test(line)&&pick(line.split('(')[0])) return pick(line.split('(')[0]);   // 「800g(10개, 1개 80g)」 은 800g (회오리감자)
+  const cnt=+((String(n).match(/(\d+)\s*(미|마리)/)||[])[1]||0);
+  if(/세트/.test(n)&&!cnt&&/,|종/.test(make)&&!/총/.test(line)) return '';
+  const raw=/(손질|건조|가공)\s*전|원물/;
+  const seg=line.replace(/\([^)]*\)/g,m=>raw.test(m)?'':m).split(/[\/,]/).filter(x=>pick(x)&&!raw.test(x));
+  if(cnt>1){
+    const tot=seg.find(x=>new RegExp('총|(^|[^\\d])'+cnt+'\\s*(미|마리)').test(x)); if(tot) return pick(tot);
+    if(pick(make)) return pick(make);
+    if(seg.length&&/마리\s*당|미\s*당|(^|[^\d])1\s*(미|마리)/.test(line.replace(/\([^)]*\)/g,m=>raw.test(m)?'':m))){
+      const m=pick(seg[seg.length-1]).match(/([\d.]+)(kg|g)/), g=Math.round(m[1]*cnt*(m[2]==='kg'?1000:1)); return g>=1000?Math.round(g/10)/100+'kg':g+'g';
+    }
+  }
+  return seg.length?pick(seg[seg.length-1]):pick(make);
 }
+/* 원산지 — 식봄 양식은 18자까지. 「상세정보 참조」류나 18자 넘는 글은 양식 안내문에 적힌 문구 그대로 «상품 상세정보 참고» 로 넣는다 (2026-12-16) */
 function originOf(n){
-  const s=(STK&&STK.spec[key(n)])||''; const m=s.match(/원산지\s*[:：]\s*([^\n※]+)/);
-  const v=m?m[1].trim().replace(/\s+/g,' '):''; return v&&v.length<=40?v:'상품 상세정보 참고';
+  const m=specOf(n).match(/원산지\s*[:：]\s*([^\n※]+)/), v=m?m[1].trim().replace(/\s+/g,' '):'';
+  return v&&v.length<=18&&!/참조|참고/.test(v)?v:'상품 상세정보 참고';
 }
 const NB={wh:'',rows:[],off:new Set(),cat:{},wt:{},guess:new Set()};
 /* ☐ 처음부터 체크를 풀어 두는 상품 — 2026-12-16 홍팀장 「경기창고 쯔란은 빼자, 강정소스도 빼고」. 넣고 싶으면 체크만 다시 하면 된다. */
