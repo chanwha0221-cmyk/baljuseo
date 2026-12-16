@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>마스터 유통 카탈로그 v23.305</title>
+<title>마스터 유통 카탈로그 v23.306</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -349,6 +349,23 @@ footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);font-si
 /* 첫 화면 한 줄 — 카탈로그의 본질은 상품이라 소식글은 제목 한 줄만 놓고 자리를 안 먹는다 */
 .newsone{margin-top:7px}
 .newsone:empty{display:none}
+/* 🛒 내가 시킨 상품 — 옆으로 미는 한 줄. 상품 목록을 아래로 밀지 않는다 */
+.mybuy{margin-top:7px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:8px 10px 9px;box-shadow:var(--shadow)}
+.mybuy:empty{display:none}
+.mybuy .mbh{font-size:12.5px;font-weight:800;color:var(--accent-d);margin-bottom:6px}
+.mybuy .mbh small{font-weight:500;font-size:11px;color:var(--muted);margin-left:5px}
+@media(prefers-color-scheme:dark){.mybuy .mbh{color:var(--accent)}}
+.mybuy .mbl{display:flex;gap:7px;overflow-x:auto;padding-bottom:3px;-webkit-overflow-scrolling:touch}
+.mybuy .mbi{flex:0 0 158px;display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:10px;padding:7px 9px;min-width:0}
+.mybuy .mbi.off{opacity:.62}
+.mybuy .mbn{all:unset;cursor:pointer;font-size:12.5px;font-weight:700;line-height:1.35;color:var(--ink);height:2.7em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.mybuy .mbn:focus-visible{outline:2px solid var(--accent);border-radius:4px}
+@media(hover:hover){.mybuy .mbn:hover{text-decoration:underline}}
+.mybuy .mbp{font-size:13px;font-weight:800;color:var(--ink);white-space:nowrap}
+.mybuy .mbp .tg{margin-left:4px;font-size:10px}
+.mybuy .mba{margin-top:auto;border:1px solid var(--accent);background:var(--soft);color:var(--accent-d);font:inherit;font-size:12px;font-weight:800;border-radius:7px;padding:5px 0;cursor:pointer;text-align:center}
+@media(prefers-color-scheme:dark){.mybuy .mba{color:var(--ink)}}
+.mybuy .mbz{margin-top:auto;font-size:11.5px;font-weight:700;color:var(--up);padding:6px 0;text-align:center}
 .newsonebtn .lb{font-size:12.5px;font-weight:800;color:#c2410c;white-space:nowrap}
 .newsonebtn .it b{font-weight:800;color:var(--down)}
 @media(hover:hover){.newsonebtn .it:hover{text-decoration:underline}}
@@ -749,6 +766,8 @@ h1{letter-spacing:-.6px}
 </div>
 <!-- 🔥 오늘의 추천 — 오늘 올린 소식글의 상품·단가 한 줄 (홍팀장 2026-12-16 「오늘의 소식글을 앞에 빼놓을까」). 오늘 올린 글이 없으면 자리도 없다. -->
 <div class="newsone" id="newsone"></div>
+<!-- 🛒 내가 시킨 상품 — 업체마다 자기가 자주 시킨 상품 (홍팀장 2026-12-16 «이용 내역 분석해서 스마트하게»: 발주의 85%가 전에 시킨 상품). 기록이 없으면 자리도 없다. -->
+<div class="mybuy" id="mybuy"></div>
 <div class="clicktip">👆 <b>상품명을 클릭</b>하시면 상품 상세 및 사진을 확인하실 수 있습니다!</div>
 <!-- 💹 최근 가격 변동 — 검색 바로 밑, 메뉴 위 (홍팀장 2026-09-01)
      처음엔 상품 바로 위에 뒀는데 창고·카테고리 칩 아래라 묻혔다.
@@ -2312,6 +2331,7 @@ function finishRender(atMs,fromCache){
   $('load').style.display='none';
   buildWhChips();render();
   if(NEWS)renderNewsOne();   // 🔥 오늘의 추천 — 단가·재고가 들어온 뒤라야 맞는 값이 찍힌다
+  renderMyBuy(); if(!fromCache)loadMyBuy();   // 🛒 내가 시킨 상품 — 발주 기록은 상품을 그린 뒤에 뒤에서 받는다
   // 새 창으로 열린 상품 — 상품이 들어온 뒤에 한 번만 검색을 걸어준다(캐시로 먼저 그린 화면에서도 한 번뿐)
   if(BOOT_FIND&&!finishRender._found){
     finishRender._found=1;
@@ -3571,6 +3591,55 @@ document.addEventListener('click',function(e){
   const b=e.target.closest('[data-newsone]'); if(!b)return;
   NEWS_OPENK=b.getAttribute('data-newsone')||''; NEWS_TAB='list'; location.hash='news';
 });
+/* 🛒 내가 시킨 상품 (홍팀장 2026-12-16) — 최근 60일 자기 발주에서 자주 시킨 순 10개.
+   · 서버는 새로 안 만들었다. 발주 내역과 같은 list(업체는 자기 것만 내려온다)를 뒤에서 한 번 받아 **상품명과 횟수만** 적어 둔다.
+     받는분·주소·전화는 저장하지 않는다. 6시간에 한 번만 다시 받는다.
+   · 단가·재고·담기 여부는 카드(card)와 같은 판정이다. 카탈로그에 지금 없는 상품은 안 띄운다(이름 완전일치).
+   · 마스터는 전체 발주가 내려오므로 안 띄운다. 실패하면 조용히 없던 것처럼 둔다 — 상품 목록이 먼저다. */
+const MYBUY_DAYS=60, MYBUY_MAX=10, MYBUY_TTL=6*3600000;
+function myBuyKey(){ return (window.ORDER_NS||'')+'catalog_mybuy_'+((ME&&ME.id)?ME.id:'guest'); }
+function myBuyGet(){ try{ const j=JSON.parse(localStorage.getItem(myBuyKey())||'null'); return (j&&Array.isArray(j.rows))?j:null; }catch(e){ return null; } }
+function myBuyName(s){ return String(s||'').replace(/\s*[xX]\s*\d+\s*$/,'').trim(); }   // 발주 줄은 «상품명 x 2» 로 쌓인다
+function myBuyAgg(rows){
+  const m=new Map();
+  (rows||[]).forEach(r=>{
+    if(String(r.state||'')==='취소')return;
+    const n=myBuyName(r.prod), k=pkey(n); if(!k)return;
+    const x=m.get(k)||{n,no:new Set(),at:''}; x.no.add(String(r.no||'')); if(String(r.at||'')>x.at)x.at=String(r.at||''); m.set(k,x);
+  });
+  return [...m.values()].map(x=>({n:x.n,c:x.no.size,at:x.at.slice(0,10)})).sort((a,b)=>b.c-a.c||b.at.localeCompare(a.at)).slice(0,60);
+}
+async function loadMyBuy(){
+  if(!(ME&&ME.token)||ME.master||loadMyBuy._busy)return;
+  if(typeof isPending==='function'&&isPending())return;
+  const had=myBuyGet(); if(had&&Date.now()-had.t<MYBUY_TTL)return;
+  loadMyBuy._busy=1; const key=myBuyKey();
+  try{
+    const from=new Date(Date.now()+9*3600000-MYBUY_DAYS*86400000).toISOString().slice(0,10);
+    const j=await api('list',{token:ME.token,from});
+    if(j&&j.ok&&!j.master){ localStorage.setItem(key,JSON.stringify({t:Date.now(),rows:myBuyAgg(j.rows)})); renderMyBuy(); }
+  }catch(e){}
+  finally{ loadMyBuy._busy=0; }
+}
+function renderMyBuy(){
+  const box=$('mybuy'); if(!box)return;
+  const j=(ME&&!ME.master)?myBuyGet():null;
+  if(!j||!j.rows.length||!ALL.length){ box.innerHTML=''; return; }
+  const by=new Map(); ALL.forEach(p=>{ const k=pkey(p.name); if(!by.has(k))by.set(k,p); });
+  const open=nm=>typeof vonlyOpen==='function'&&vonlyOpen(nm);
+  const its=j.rows.map(r=>({r,p:by.get(pkey(r.n))})).filter(x=>x.p&&!x.p.exc&&!x.p.ghost).slice(0,MYBUY_MAX);
+  if(!its.length){ box.innerHTML=''; return; }
+  const old=box.querySelector('.mbl'), sx=old?old.scrollLeft:0;
+  box.innerHTML='<div class="mbh">🛒 내가 시킨 상품<small>최근 '+MYBUY_DAYS+'일 · 자주 시킨 순</small></div><div class="mbl">'+its.map(({r,p})=>{
+    const k=pkey(p.name), c=p.price?p.price.cur:null, kd=KIND[k];
+    const done=DAYDONE.has(k)&&!open(p.name), zero=isZeroQ(p.name)&&!open(p.name);
+    const tag=(!noPrice()&&kd&&!kd.ev)?'<span class="tg '+(kd.up?'up':'down')+'">'+(kd.up?'▲ 인상':'▼ 인하')+'</span>':'';
+    return '<div class="mbi'+(done||zero?' off':'')+'"><button type="button" class="mvn mbn" data-mv="'+esc(p.name)+'" title="'+esc(p.name)+' — 최근 '+MYBUY_DAYS+'일 '+r.c+'번 발주">'+esc(p.name)+'</button>'
+      +'<div class="mbp">'+(noPrice()?'단가 별도 안내':c>0?won(c)+'원':'단가 문의')+tag+'</div>'
+      +(done?'<div class="mbz">🌇 금일 판매 완료</div>':zero?'<div class="mbz">🚫 재고 없음</div>':'<button type="button" class="mba" data-ord="'+esc(p.name)+'">+ 담기</button>')+'</div>';
+  }).join('')+'</div>';
+  if(sx){ const n=box.querySelector('.mbl'); if(n)n.scrollLeft=sx; }
+}
 // ── 라우팅 ──
 /* 🧩 상품도구 기능을 카탈로그 안에서 (2026-10-19 홍팀장 「media-updater 기능 다 카탈로그 안으로 — 합포장·원가는 필요 없고,
    추천상품·공지사항은 각각 게시판에서 쓰게, 카테고리 분류·업체 전용 상품도」).
