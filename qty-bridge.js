@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-16b';
+  var QTYB_VER = '2026-12-16c';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -1161,6 +1161,7 @@
       });
       (j.mores || []).forEach(function (m) { if (m.mine == 1 || m.co === row.co) { mq += (num(m.qty) || 1); ml.push(m); } });
       var used = (j.used && row.co && j.used[row.co] != null) ? num(j.used[row.co]) : 0;
+      wl.forEach(function (w) { w._all = wq; }); ml.forEach(function (m) { m._all = mq; });   // 무르기 때 «전부냐 일부냐» 를 우리 합계로 가른다(unN)
       /* waitList·moreList = 내 대기·증량 «건» 들 — 무르기(unwait·unmore)는 건 번호(srl)로 한다 */
       return { mine: mine, left: Math.max(0, num(j.remain)), wait: wq, more: mq, used: used, waitList: wl, moreList: ml,
                total: num(j.total), ahead: ahead, aheadN: aheadN,
@@ -1251,18 +1252,31 @@
   }
 
   /* ↩️ 무르기 — 수량 웹 자기 버튼과 같은 요청 (2026-10-26 수량 웹 코드에서 확인) :
-       do=unwait | unmore · srl(건 번호) · n(무를 개수, «0» = 그 건 전부).
-       여러 건이면 «나중에 건 것» 부터 무른다 — 먼저 건 대기는 줄 앞자리라 아깝다. */
+       do=unwait | unmore · srl(건 번호) · n(무를 개수, «0» = 우리 합계 전부 — 12-16 바로잡음).
+       증량이 여러 건이면 «나중에 건 것» 부터 무른다. */
+  /* 🔴 2026-12-16 자숙문어: 대기 3+7 에서 7개짜리만 무르려고 n=0 을 보냈더니 10개가 다 풀려 2번째 순번을 잃었다.
+       수량 웹 화면 코드로 확인 — 대기의 n 은 «그 건» 이 아니라 **그 상품의 우리 대기 합계** 기준이다.
+       0 = 합계 전부, 숫자 = 그만큼만(남은 건 줄 순서 그대로). [무르기] 버튼도 맨 앞 건에 하나뿐이다.
+       → 대기는 맨 앞 건 번호로 한 번만 보내고, 0 은 정말 전부 무를 때만. 증량도 여러 건이면 0 을 안 쓰고 개수를 적는다. */
   function unN(what, list, n) {
-    var left = n, p = Promise.resolve();
-    (list || []).slice().sort(function (a, b) { return num(b.srl) - num(a.srl); }).forEach(function (it) {
-      var q = num(it.qty) || 1;
-      if (left <= 0 || !it.srl) return;
-      var take = Math.min(left, q);
-      left -= take;
-      p = p.then(function () { return qpost({ do: what, srl: it.srl, n: take >= q ? '0' : String(take) }); });
+    list = (list || []).filter(function (it) { return it && it.srl; });
+    var qOf = function (it) { return num(it.qty) || 1; };
+    var sum = list.reduce(function (a, it) { return a + qOf(it); }, 0);
+    var take = Math.min(Math.max(0, n || 0), sum);
+    if (!take) return Promise.resolve(0);
+    var all = Math.max(sum, num(list[0]._all));
+    if (what === 'unwait' || list.length === 1) {
+      var head = list.filter(function (it) { return it.first == 1; })[0] || list[0];
+      return qpost({ do: what, srl: head.srl, n: take >= all ? '0' : String(take) }).then(function () { return take; });
+    }
+    var left = take, p = Promise.resolve();
+    list.slice().sort(function (a, b) { return num(b.srl) - num(a.srl); }).forEach(function (it) {
+      var t = Math.min(left, qOf(it));
+      if (t <= 0) return;
+      left -= t;
+      p = p.then(function () { return qpost({ do: what, srl: it.srl, n: String(t) }); });
     });
-    return p.then(function () { return n - left; });   // 실제로 무르러 보낸 수
+    return p.then(function () { return take; });   // 실제로 무르러 보낸 수
   }
 
   /* 🧹 겹친 것 정리 (2026-10-26 홍팀장 「증량이 되거나 대기 건 걸 받거나 하면 체크해서 지우자」).
