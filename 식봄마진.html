@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.12</title>
+<title>식봄 마진판 v1.13</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -785,7 +785,7 @@ function weightOf(n){
   const pick=s=>{ const w=[...String(s||'').matchAll(/(\d+(?:\.\d+)?)\s*(kg|g)(?![a-z])/gi)]; if(!w.length) return ''; const m=w[w.length-1]; return m[1]+m[2].toLowerCase(); };
   const a=pick(n); if(a) return a;
   const s=(STK&&STK.spec[key(n)])||''; const line=(s.split('\n').find(l=>/중량/.test(l))||'');
-  return pick(line.split('(')[0])||pick(line);   // 「800g(10개, 1개 80g)」 은 800g — 괄호 안 낱개 무게를 잡지 않게 (2026-12-16 회오리감자)
+  return (/\([^)]*1\s*개\s*(당\s*)?\d/.test(line)&&pick(line.split('(')[0]))||pick(line);   // 「800g(10개, 1개 80g)」 은 800g — 괄호 안 낱개 무게를 잡지 않게 (2026-12-16 회오리감자)
 }
 function originOf(n){
   const s=(STK&&STK.spec[key(n)])||''; const m=s.match(/원산지\s*[:：]\s*([^\n※]+)/);
