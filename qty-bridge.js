@@ -24,14 +24,14 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-16f';
+  var QTYB_VER = '2026-12-17a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
   var RUN_DONE = null;   // { at, ok, skip, bad }
   var SEND_DONE = null;  // { at, lines, units, miss, errs } — 🚫 재고 없음으로 이동 결과
   /* 🧾 12-11 마지막 대조 판정(자동이 멈출 때 «어느 상품이 왜» 를 남기려고) · 🌙 밤 판 표시·기준 날짜 덮기 */
-  var LAST_HITS = [], AF_NIGHT = false, AF_DAYTAB = '';
+  var LAST_HITS = [], LAST_MISS = [], AF_NIGHT = false, AF_DAYTAB = '';
   /* ⏱ 12-15 대조(run)가 몇 번 시작했고 몇 번 끝났나 — 자동이 «새 판정이 그려진 뒤» 에만 버튼을 누르게 */
   var RUN_BEG = 0, RUN_END = 0, RUN_ERR = null;
   try {
@@ -147,7 +147,9 @@
     var b = el('qtyb-aftab'), s = el('qtyb-aftabst');
     if (!b) return;                                     // 패널이 아직 안 그려졌으면 나중에 build() 가 부른다
     var on = autoTab();
-    b.textContent = on ? '🤖 이 탭이 자동 발주 탭' : '🤖 이 탭에서 돌리기';
+    b.textContent = on ? '🤖 이 탭이 자동 발주 탭 · 누르면 당일 수량부터 바로 잡기' : '🤖 이 탭에서 돌리기 · 당일 수량부터 바로 잡기';
+    var off = el('qtyb-afoff'); if (off) off.style.display = on ? '' : 'none';
+    afNowPaint();
     b.style.background = on ? '#e6f6ea' : '';
     b.style.color = on ? '#1a7f37' : '';
     if (s) s.textContent = on
@@ -1608,8 +1610,10 @@
       /* 🤖 자동 발주는 이 탭에서만 — 수량을 직접 보실 탭과 부딪히지 않게 (2026-12-04) */
       '  <div style="display:flex;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap">' +
       '    <button id="qtyb-aftab">🤖 이 탭에서 돌리기</button>' +
+      '    <button id="qtyb-afoff" style="display:none">그만 돌리기</button>' +
       '    <span class="mut" id="qtyb-aftabst"></span>' +
       '  </div>' +
+      '  <div id="qtyb-nowbox" style="display:none"></div>' +
       /* ⚠️ 재고없음 급증·전송 차단 알림 자리 (2026-10-20) — 평소엔 숨어 있다 */
       '  <div id="qtyb-stockwarn" style="display:none;margin-top:6px;padding:7px 9px;border:1px solid #f0a;border-radius:7px;background:#fff0f6;color:#a0005a;font-weight:700;line-height:1.45"></div>' +
       /* 🧹 겹친 대기·증량 정리 기록 (2026-10-26) — 오늘 정리한 게 없으면 숨어 있다 */
@@ -1640,8 +1644,14 @@
     };
     /* 🤖 이 탭을 자동 발주 탭으로 / 해제 (2026-12-04) — 자동 탭 하나만 판을 돌리고, 나머지 탭은 홍팀장 몫이다 */
     el('qtyb-aftab').onclick = function () {
-      if (autoTab()) { if (!confirm('이 탭에서 자동 발주를 그만 돌릴까요?\n\n다른 탭을 자동 탭으로 지정하지 않으면 자동 발주가 아무 데서도 안 돕니다.')) return; setAutoTab(false); }
-      else { setAutoTab(true); }
+      /* ⚡ 2026-12-17 홍팀장 «누르는 순간 당일에 있는 건들 수량부터 잡아, 즉시» — 지정만 하고 1분 기다리던 것을 바로 한 판 돌린다 */
+      afLockFree();                                       // 주인이 바뀌기 전에 봐야 한다
+      setAutoTab(true);
+      afGrabNow();
+    };
+    el('qtyb-afoff').onclick = function () {
+      if (!confirm('이 탭에서 자동 발주를 그만 돌릴까요?\n\n다른 탭을 자동 탭으로 지정하지 않으면 자동 발주가 아무 데서도 안 돕니다.')) return;
+      setAutoTab(false);
     };
     afTabPaint();
     el('qtyb-pre').onclick = function () { preGrab(this); };
@@ -3658,7 +3668,7 @@
         hits.push(j);
       });
       if (noneWarn) notes.push(noneWarn);
-      LAST_HITS = hits;
+      LAST_HITS = hits; LAST_MISS = miss;
       draw(hits, miss, parsed.bad, notes);
     });
   }
@@ -4505,7 +4515,7 @@
     if (AF.busy) return Promise.resolve({ skip: 'busy' });
     var lk = +localStorage.getItem('qtybAfLock') || 0;
     if (Date.now() - lk < 15 * 60000) return Promise.resolve({ skip: 'lock' });   // 다른 수량 탭이 도는 중
-    localStorage.setItem('qtybAfLock', String(Date.now()));
+    localStorage.setItem('qtybAfLock', String(Date.now())); localStorage.setItem('qtybAfLockBy', myTabId());
     AF.busy = true;
     var mode = AF.mode, step = '대조', n = {};
     AF.runCut = null; AF.where = '';
@@ -4622,6 +4632,7 @@
   }
   function afRunGo(why, mode, step, n) {
     afWatchStart();
+    var NOW = !!AF.now, nowShown = false;                                       // ⚡ 12-17 버튼으로 시작한 판 = 당일 수량부터
     var SNAP = null;                                                           // 🔒 12-16 대조 직전 당일 줄(E:N 글자 → 개수) — 여기 있던 줄만 등록한다
     try { localStorage.removeItem('qtybAfLater'); } catch (e) {}
     var GATED = [];                                                            // 🔒 12-16 등록 직전 확인에서 걸려 당일에 남긴 상품
@@ -4741,8 +4752,10 @@
         });
       });
     }
-    return pendP.then(night ? function () {} : noneP).then(night ? function () {} : afSnap).then(function () { step = '대조'; return afQty(); }).then(function (q) {
+    return pendP.then(night || NOW ? function () {} : noneP)   // ⚡ 버튼 판은 재고 없음을 나중에(다음 1분 확인 때 따로 돈다)
+      .then(night ? function () {} : afSnap).then(function () { step = '대조'; return afQty(); }).then(function (q) {
       n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
+      if (NOW) { nowShown = true; afNowResult(!!q.empty); }                       // 등록(F3·F4)보다 먼저 결과부터 보여 준다
       try { localStorage.setItem('qtybAfShort', String(q.empty ? 0 : afShortCount())); } catch (e) {}
       if (night) return { night: true, empty: !!q.empty };
       if (q.held && q.held.length) { heldHits = q.held; HELD = afHeldMap(heldHits); n.heldWhy = String(q.heldWhy || '').slice(0, 1500); }
@@ -4779,6 +4792,7 @@
       return afApi('autoflowlog', r.f3only ? { ok: false, step: 'F3 까지만', msg: msg, n: n } : { ok: true, step: '끝', msg: msg, n: n, late: afLateNew(AF.late), reg: n.moved || 0 }).then(function (s) { afLateTold(AF.late, s); });
     }, function (e) {
       var msg = (e && e.message) || String(e);
+      if (NOW && !nowShown) afNowFail(step, msg, !!(e && e.stopped));
       if (e && e.stopped) {                                   // ⏹ 사람이 껐다 — 막힘 아님, 어디서 멈췄는지만 남긴다
         var sm = '⏹ 중지 — «' + e.where + '» 에서 멈춤 · ' + msg;
         afSay(sm);
@@ -4885,6 +4899,78 @@
     var o = afLateSeen(); l.forEach(function (x) { if (o.k.indexOf(x.k) < 0) o.k.push(x.k); });
     try { localStorage.setItem('qtybAfLateTold', JSON.stringify(o)); } catch (e) {}
     afAlarm('⏰ 마감 지나 못 보낸 발주 ' + nw.length + '건', afLateText(nw));
+  }
+  /* ⚡ 2026-12-17 홍팀장 «아침에 출근하자마자 이 탭이 자동발주 탭 누르는 순간 당일에 있는 건들 수량부터 잡아 즉시»
+     [🤖 이 탭에서 돌리기]를 누르면 조건(새 주문·30분·사람 작업 3분 쉼) 없이 바로 한 판 — 재고 없음보다 당일 수량이 먼저.
+     못 시작하면 조용히 넘기지 않는다: 기다리는 이유를 적고 2초마다 다시, 끝내 못 잡으면 빨간 알림. */
+  function afNowPaint() {
+    var b = el('qtyb-nowbox'); if (!b) return;
+    var x = AF.nowBox;
+    if (!x) { b.style.display = 'none'; return; }
+    b.style.cssText = 'margin-top:6px;padding:8px 10px;border-radius:8px;line-height:1.55;font-size:12.5px;'
+      + (x.c === 'bad' ? 'background:#fef2f2;border:2px solid #dc2626;color:#991b1b' : x.c === 'ok' ? 'background:#ecfdf5;border:1px solid #16a34a;color:#166534' : 'background:#eff6ff;border:1px solid #93c5fd;color:#1e40af');
+    b.innerHTML = x.h;
+  }
+  function afNowBox(c, h) { AF.nowBox = { c: c, h: h }; afNowPaint(); }
+  function afNowFail(step, msg, stopped) {
+    afNowBox('bad', '<b>⛔ ' + hhmm() + ' 수량을 못 잡았습니다</b><br>' + esc(step + ' — ' + msg) + (stopped ? '' : '<br>10분마다 다시 시도합니다. 급하면 [📄 가져오기_당일] → [🚀 판정대로 실행] 을 직접 누르세요.'));
+    if (!stopped) afAlarm('⛔ 당일 수량을 못 잡았습니다', step + ' — ' + msg);
+  }
+  function afNowList(hits, miss) {                        // 모자란 것 먼저
+    var bad = [], ok = [];
+    (hits || []).forEach(function (h) {
+      var nm = h.raw || (h.row && h.row.name) || '';
+      if (h.act === 'free') { ok.push({ n: nm, t: '넉넉' }); return; }
+      var got = Math.min(h.need, h.avail || 0), w = h.row && WAIT[h.row.key];
+      var t = '필요 ' + h.need + ' · 잡음 ' + got;
+      if (got < h.need) bad.push({ n: nm, t: t + ' · 모자람 ' + (h.need - got) + (w && w.pend ? ' (대기 ' + w.qty + ')' : '') + (h.act === 'late' ? ' (마감 지남)' : '') });
+      else ok.push({ n: nm, t: t });
+    });
+    (miss || []).forEach(function (m) { bad.push({ n: m, t: '수량 웹에서 못 찾음' }); });
+    return { bad: bad, ok: ok };
+  }
+  function afNowResult(empty) {
+    if (empty) { afNowBox('ok', '<b>✅ ' + hhmm() + ' 당일에 잡을 주문이 없습니다</b>'); return; }
+    var r = afNowList(LAST_HITS, LAST_MISS);
+    var line = function (x) { return esc(x.n) + ' — ' + esc(x.t); };
+    afNowBox(r.bad.length ? 'bad' : 'ok', '<b>' + (r.bad.length ? '⚠️ ' + hhmm() + ' 당일 수량 잡음 — 모자란 것 ' + r.bad.length + '건' : '✅ ' + hhmm() + ' 당일 수량 전부 잡음 ' + r.ok.length + '건') + '</b>'
+      + (r.bad.length ? '<br>' + r.bad.map(line).join('<br>') : '')
+      + (r.ok.length ? '<details style="margin-top:4px"><summary style="cursor:pointer">다 채운 것 ' + r.ok.length + '건</summary>' + r.ok.map(line).join('<br>') + '</details>' : ''));
+  }
+  /* 지난 판이 끊기며 남긴 잠금(최대 15분)을 푼다 — 정말 도는 다른 탭의 잠금은 그대로 둔다(두 번 등록 방지) */
+  function afLockFree() {
+    if (AF.busy || !localStorage.getItem('qtybAfLock')) return;
+    if (localStorage.getItem('qtybAfLockBy') === myTabId() || beatAge() >= BEAT_OLD) localStorage.removeItem('qtybAfLock');
+  }
+  function afGrabNow() {
+    if (AF.nowOn) return;                                 // 이미 잡는 중·기다리는 중
+    if (!stockOn() || useMine()) { afNowFail('시작 못 함', '이 브라우저는 자동 발주 PC 로 설정돼 있지 않습니다', true); return; }
+    if (!SHEET_ID) { afNowFail('시작 못 함', NO_SHEET, true); return; }
+    AF.nowOn = true;
+    var t0 = Date.now(), errs = 0;
+    var end = function () { AF.now = false; AF.nowOn = false; };
+    var again = function (why) {
+      if (Date.now() - t0 > 20 * 60000) { end(); afNowFail('시작 못 함', why + ' — 20분 기다림'); return; }
+      afNowBox('wait', '<b>⏳ 바로 시작 못 함 — ' + esc(why) + '</b><br>풀리는 즉시 당일 수량부터 잡습니다.');
+      setTimeout(go, 2000);
+    };
+    function go() {
+      if (!autoTab()) { end(); AF.nowBox = null; afNowPaint(); return; }      // 그 사이 다른 탭이 가져갔거나 껐다
+      if (AF.busy) return again('지금 도는 판(' + (AF.where || '시작') + ')이 끝나야 합니다');
+      if (humanAge() < 60000) return again('다른 탭에서 방금 누른 작업이 끝나길 기다립니다(최대 1분)');
+      AF.mode = '1'; AF.now = true;
+      localStorage.setItem('qtybAfTry', String(Date.now()));
+      afNowBox('wait', '<b>🔄 ' + hhmm() + ' 당일 수량부터 잡는 중…</b>');
+      afRun('버튼 — 당일 수량부터').then(function (r) {
+        AF.now = false;
+        var k = r && r.skip;
+        if (!k) { end(); return; }
+        if (k === 'off') { end(); afNowFail('시작 못 함', '자동 발주 스위치가 꺼져 있습니다 — 카탈로그 ⚙️ [🤖 자동 발주]를 켜고 다시 누르세요', true); return; }
+        if (k === 'claimfail' && ++errs >= 10) { end(); afNowFail('시작 못 함', '서버에 연결이 안 됩니다(인터넷 확인)'); return; }
+        again(k === 'other' ? '다른 PC 가 돌리는 중입니다' : k === 'claimfail' ? '서버 연결을 다시 시도합니다' : '다른 탭이 돌리는 중입니다');
+      }, function (e) { end(); afNowFail('시작 못 함', (e && e.message) || String(e)); });
+    }
+    go();
   }
   function afTick() {
     /* 💓 업무 시간 밖(09:30 전 등)에도 «살아 있음» 은 찍는다 (12-09 — 아침에 판을 안 도니 표시가 끊겨
