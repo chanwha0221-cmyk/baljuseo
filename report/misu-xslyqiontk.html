@@ -56,7 +56,7 @@ footer{margin-top:18px;font-size:11.5px;color:var(--sub)}
 <div class="wrap">
 <header>
   <h1>미수 업체 보고 · 마찬 담당</h1>
-  <p>(주)마스터 · <span id="basis">기준 2026-10-06(화) 09:05</span> · 외부거래처 · 출처: masterc 전체 정산현황 <button id="upd" style="display:none;margin-left:6px;padding:4px 12px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:#fff;font:700 12px inherit;cursor:pointer">🔄 금액 업데이트</button></p>
+  <p>(주)마스터 · <span id="basis">불러오는 중…</span> · 외부거래처 · 출처: masterc 전체 정산현황 <button id="upd" style="display:none;margin-left:6px;padding:4px 12px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:#fff;font:700 12px inherit;cursor:pointer">🔄 금액 업데이트</button></p>
   <p class="mbar" id="mbar">📝 진행 메모 불러오는 중…</p>
 </header>
 
@@ -99,52 +99,9 @@ footer{margin-top:18px;font-size:11.5px;color:var(--sub)}
 
 <script>
 // 업체 | 미수액 | 밀린 날 | 가장 오래된 미수 | 정산주기 | 마지막 발주 | 등급 | 법무
-const D=`다파농|5349600|78|2026-07-20|일정산|2026-08-19|D|진행중
-메이크머닛|3679700|98|2026-06-30|일정산|2026-07-31|D|회수중
-착한한끼|2232500|7|2026-09-29|일정산|2026-10-01|B|
-아이원|1669700|8|2026-09-28|기타정산|2026-10-01|A|
-순영농원|1564000|6|2026-09-30|일정산|2026-10-01|C|
-두름|1357500|15|2026-09-21|주정산|2026-09-30|A|
-킹콩에프앤비|1167500|18|2026-09-18|기타정산|2026-10-01|C|
-빅피쉬마켓|1080000|28|2026-09-08|주정산|2026-09-18|D|
-류정푸드|972100|36|2026-08-31|일정산|2026-10-02|C|
-에스에이치리테일|925300|8|2026-09-28|기타정산|2026-10-01|A|
-감탄상회|865800|15|2026-09-21|일정산|2026-09-28|C|
-참조은수산|785000|8|2026-09-28|일정산|2026-10-01|A|
-우디디자인랩|753000|6|2026-09-30|주정산|2026-10-01|A|
-마우셀|558800|20|2026-09-16|주정산|2026-09-28|A|
-계절상회|503000|200|2026-03-20|일정산|2026-03-20|D|진행중
-썬푸드마켓|492300|7|2026-09-29|기타정산|2026-10-01|A|
-명안|476700|7|2026-09-29|주정산|2026-09-30|A|
-시엘리마켓|468700|14|2026-09-22|일정산|2026-10-01|A|
-동글지구|415900|8|2026-09-28|기타정산|2026-09-30|A|
-대상수산|412500|8|2026-09-28|기타정산|2026-10-01|A|
-럭키우먼|406200|238|2026-02-10|주정산|2026-02-20|D|회수중
-서율컴퍼니|319100|22|2026-09-14|주정산|2026-10-01|B|
-다정한공간|312000|7|2026-09-29|주정산|2026-10-01|A|
-에버몰|254600|8|2026-09-28|주정산|2026-10-01|A|
-명여사명품과일|253500|8|2026-09-28|일정산|2026-09-30|C|
-블레스드잇샤|187000|8|2026-09-28|일정산|2026-10-01|A|
-나행상회|179000|19|2026-09-17|일정산|2026-10-01|A|
-아크미소프트|169600|5|2026-10-01|기타정산|2026-10-01|A|
-지투지샵|162600|15|2026-09-21|일정산|2026-09-29|A|
-더유|149000|19|2026-09-17|일정산|2026-10-01|A|
-팡베베|142400|8|2026-09-28|일정산|2026-10-01|A|
-영성|102200|19|2026-09-17|주정산|2026-09-29|A|
-아이노커머스|73000|5|2026-10-01|일정산|2026-10-01|C|
-케이스타일|71200|8|2026-09-28|주정산|2026-09-29|A|
-티알에스큐|52000|5|2026-10-01|일정산|2026-10-01|C|
-어쩌다상회|40000|6|2026-09-30|주정산|2026-09-30|A|
-예스올픽|37500|7|2026-09-29|일정산|2026-09-29|C|
-엉클농수산|22900|5|2026-10-01|기타정산|2026-10-01|A|
-좋은친구들|20500|5|2026-10-01|일정산|2026-10-01|C|
-제이푸드션|20000|6|2026-09-30|주정산|2026-09-30|A|
-발볼|20000|7|2026-09-29|일정산|2026-09-29|A|
-자은엔앤피|13500|20|2026-09-16|일정산|2026-09-16|D|
-팍스리테일|13200|5|2026-10-01|기타정산|2026-10-01|A|
-두바이건어물|6500|29|2026-09-07|일정산|2026-09-07|D|`;
+/* 🔒 업체·금액을 이 파일에 적지 않는다 — 이 파일은 인터넷에 공개돼 있다(2026-12-17). 전부 서버에서 받아 그린다. */
 /* ⚖️ 법무 진행 — 금액은 masterc 에서 오지만 법무 상태는 여기서 붙인다 */
-const LAW={'다파농':'진행중','메이크머닛':'회수중','계절상회':'진행중','럭키우먼':'회수중'};
+let LAW={};
 const won=v=>v.toLocaleString('ko-KR')+'원';
 const sum=a=>a.reduce((s,r)=>s+r.a,0);
 const dcls=d=>d>=40?'r':d>=20?'a':'';
@@ -183,7 +140,7 @@ function drawAll(rows){
   try{ paint(); }catch(e){}   // 처음 그릴 땐 메모 쪽이 아직 준비 전이라 건너뛴다(pull 이 다시 칠한다)
 }
 // 처음엔 저장해 둔 값으로 바로 그리고, 서버 최신값이 오면 다시 그린다
-drawAll(D.trim().split('\n').map(l=>{const c=l.split('|');return{n:c[0],a:+c[1],d:+c[2],o:c[3],p:c[4],last:c[5],g:c[6],law:c[7]}}));
+
 
 /* 📝 진행 메모 (2026-10-06 홍팀장 「이사님이랑 통화한 내용·진행 상황을 내가 적는 칸, 전화하면서 같이 보게」)
    저장처 = Supabase(app_config MISU_NOTE:<페이지id>). 같은 업체는 세 표 어디서 적어도 같은 메모다.
@@ -195,7 +152,9 @@ let TOKEN='';try{const a=JSON.parse(localStorage.getItem('catalog_auth_v1')||'nu
 let NOTES={},EDIT=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const when=t=>t?new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
-async function call(b){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:'misunote',id:PAGE},b))});return r.json();}
+/* 보기 열쇠 = 홍팀장이 보낸 링크 뒤 #k=… (서버로만 간다) */
+let VK='';try{const m=/[#&]k=([0-9a-f]{20,})/.exec(location.hash);if(m)localStorage.setItem('misu_vk',m[1]);VK=(m&&m[1])||localStorage.getItem('misu_vk')||'';}catch(e){}
+async function call(b){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:'misunote',id:PAGE,vk:VK,token:TOKEN},b))});return r.json();}
 function paint(){
   document.querySelectorAll('td.memo').forEach(td=>{
     const n=td.dataset.n,o=NOTES[n];
@@ -232,8 +191,10 @@ pull();setInterval(pull,15000);
 function kst(t){ return new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}); }
 async function pullAmt(){
   try{
-    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'misudata'})});
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'misudata',vk:VK,token:TOKEN})});
     const j=await r.json(); const d=j&&j.data;
+    if(j&&!j.ok){ basis.textContent='🔒 홍팀장이 새로 보낸 링크로 열어 주세요'; mbar.textContent=''; return; }
+    LAW=(j&&j.law)||{};
     if(!d||!Array.isArray(d.rows)||!d.rows.length) return;
     drawAll(d.rows);
     basis.textContent='기준 '+(d.sumAt?d.sumAt.replace(/:\d\d$/,''):kst(d.at));
@@ -241,6 +202,8 @@ async function pullAmt(){
 }
 pullAmt();
 if(TOKEN){
+  const lk=document.createElement('button');lk.textContent='🔗 이사님용 링크 복사';lk.style.cssText='margin-left:6px;padding:4px 12px;border-radius:7px;border:1px solid var(--accent);background:#fff;color:var(--accent);font:700 12px inherit;cursor:pointer';upd.after(lk);
+  lk.onclick=async function(){try{const j=await(await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'misulink',token:TOKEN})})).json();if(!j.ok)throw Error(j.error);await navigator.clipboard.writeText(location.origin+location.pathname+'#k='+j.vk);lk.textContent='✅ 복사됨 — 이사님께 보내세요';}catch(e){alert('복사하지 못했습니다 — '+(e.message||e));}setTimeout(function(){lk.textContent='🔗 이사님용 링크 복사';},4000);};
   upd.style.display='inline-block';
   upd.onclick=function(){
     upd.disabled=true; upd.textContent='⏳ masterc 에서 읽는 중…';

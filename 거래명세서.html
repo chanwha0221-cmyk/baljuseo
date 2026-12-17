@@ -390,7 +390,7 @@ function bizLookup(){
     const q = $('buyer').value.trim(), my = ++bizSeq, box = $('bizHit');
     if(q.length < 2){ box.innerHTML = ''; return; }
     let j = null;
-    try{ j = await (await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({action:'bizget', q})})).json(); }catch(e){}
+    try{ j = await (await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({action:'bizget', q, token: (() => { try{ return (JSON.parse(localStorage.getItem('catalog_auth_v1') || '{}').token) || ''; }catch(e){ return ''; } })()})})).json(); }catch(e){}
     if(my !== bizSeq) return;
     const rows = (j && j.rows) || [];
     const ex = rows.filter(r => r.exact);
