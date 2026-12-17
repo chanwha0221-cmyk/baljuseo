@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-17f';
+  var QTYB_VER = '2026-12-17g';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -236,9 +236,8 @@
   /* 🔒 2026-12-17 열쇠는 이 파일에 적지 않는다 — 이 파일은 인터넷에 공개돼 있다(예전엔 적혀 있어서 누구나 당일 주문을 읽을 수 있었다).
      브라우저에 한 번 넣어 두면 계속 쓴다: 시트 이름 자리의 경고를 누르거나 주소 뒤 #qtybkey=열쇠. */
   var KKEY = 'qtybKey';
-  var KEY_OLD = 'qtyb-2026-hcw';   // ⏳ 갈아타는 동안만 — 자동 발주 PC 에 새 열쇠를 넣으면 이 줄과 웹앱의 QTYB_TOKEN_OLD 를 지운다
   function hasKey() { try { return !!localStorage.getItem(KKEY); } catch (e) { return false; } }
-  function sheetKey() { try { return localStorage.getItem(KKEY) || KEY_OLD; } catch (e) { return KEY_OLD; } }
+  function sheetKey() { try { return localStorage.getItem(KKEY) || ''; } catch (e) { return ''; } }
   var sheetNameAgain = function () {};
   function askSheetKey() {
     var v = prompt('발주 시트 열쇠를 넣어 주세요 (이 PC 에 한 번만)', '');
