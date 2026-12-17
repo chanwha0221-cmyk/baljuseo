@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>생활잡화몽땅 초안 v0.2</title>
+<title>생활잡화몽땅 초안 v0.3</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#66726d;--line:#e4e8e3;--accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#c93b3b;--down:#1f6fd6;--gold:#96610f;--chip:#f0f2ef;--shadow:0 1px 2px rgba(20,40,30,.05),0 6px 20px rgba(20,40,30,.05)}
 @media(prefers-color-scheme:dark){:root{--bg:#121613;--card:#1a201d;--ink:#e8ede9;--muted:#93a099;--line:#2a322d;--accent:#2f9873;--accent-d:#6fd0ad;--soft:#17332a;--up:#ef6b6b;--down:#6ba8ef;--gold:#d6a34a;--chip:#232a26;--shadow:none}}
@@ -74,7 +74,7 @@ pre{white-space:pre-wrap;background:var(--chip);border-radius:9px;padding:11px;f
 <button data-a="view" data-v="shop" id="vShop">🛒 업체 화면</button><button data-a="view" data-v="admin" id="vAdmin">⚙️ 관리자 화면</button><button data-a="reset">처음으로</button></div></div>
 <div class="wrap" id="app"></div><div class="toast" id="toast" role="status"></div>
 <script>
-const KEY='jasamall_draft_2';
+const KEY='jasamall_draft_3';
 const won=n=>Number(n).toLocaleString('ko-KR')+'원';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const P=(id,wh,cat,name,spec,supply,ship,cut,e,stock='ok')=>({id,wh,cat,name,spec,supply,ship,cut,e,stock});
@@ -93,7 +93,7 @@ function fresh(){return{
   P('m9','인천','간편식','샘플 해물탕 밀키트','냉장 · 2인분',14000,4000,'12시','🍲','out')],
  own:[{id:'o1',wh:'자체',cat:'자체상품',name:'샘플 수제 김치 2kg',spec:'냉장 · 직접 등록한 상품',price:15000,ship:3500,cut:'13시',e:'🥬',stock:'ok'}],
  ov:{m4:{price:9500,base:8000}},
- alerts:[],members:[{id:1,name:'샘플상회',uid:'sample1',ok:true},{id:2,name:'테스트푸드',uid:'test2',ok:false}],
+ alerts:[],members:[{id:9,name:'대표 관리자',uid:'owner',ok:true,adm:true,owner:true},{id:1,name:'샘플상회',uid:'sample1',ok:true},{id:2,name:'테스트푸드',uid:'test2',ok:false}],
  me:1,orders:[],cart:{},to:{},seq:1,copy:''}}
 let S;try{S=JSON.parse(localStorage.getItem(KEY))||fresh()}catch(e){S=fresh()}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
@@ -117,10 +117,10 @@ function alert_(icon,text){S.alerts.unshift({icon,text,at:new Date().toLocaleTim
 function shop(){
  const me=S.members.find(m=>m.id===S.me);
  let h=`<header><div class="mark">${esc([...S.shop][0])}</div><div><h1>${esc(S.shop)}</h1></div><div class="right">`
- +(me?`<span class="tag green" style="padding:9px 12px;font-size:13px">${esc(me.name)} 님</span><button class="btn g" data-a="logout">로그아웃</button>`:'')+`</div></header>`;
+ +(me?`<span class="tag green" style="padding:9px 12px;font-size:13px">${esc(me.name)} 님</span>${me.adm?'<button class="btn" data-a="view" data-v="admin">⚙️ 관리자 화면</button>':''}<button class="btn g" data-a="logout">로그아웃</button>`:'')+`</div></header>`;
  if(!me)return h+`<div class="box" style="max-width:420px;margin:30px auto"><h2>가입하기</h2><div class="mut">가입하면 담당자 확인 뒤 상품과 단가가 열립니다.</div>
  <div class="form" style="grid-template-columns:1fr"><input class="in" id="jn" placeholder="업체명 (사업자등록증 상호)"><input class="in" id="ju" placeholder="아이디"><button class="btn" data-a="join">가입</button></div>
- <div class="mut" style="margin-top:12px">이미 가입한 업체 (초안이라 눌러서 로그인)</div><div class="row">${S.members.map(m=>`<button class="chip" data-a="login" data-id="${m.id}">${esc(m.name)}</button>`).join('')}</div></div>`;
+ <div class="mut" style="margin-top:12px">이미 가입한 업체 (초안이라 눌러서 로그인)</div><div class="row">${S.members.map(m=>`<button class="chip" data-a="login" data-id="${m.id}">${esc(m.name)}${m.adm?' (관리자)':''}</button>`).join('')}</div></div>`;
  if(!me.ok)return h+`<div class="box" style="text-align:center;padding:40px 15px"><h2>가입이 접수됐습니다</h2><p>담당자 확인이 끝나면 상품과 단가가 열립니다.</p><p class="mut" style="margin-top:8px">관리자 화면 → 회원에서 승인하면 바로 열립니다.</p></div>`;
  if(!S.conn)h+=`<div class="band">⚠️ 최신 단가를 받지 못했습니다. 마지막 단가를 보여 드리고 있으며, 발주는 잠시 막아 두었습니다.</div>`;
  const vis=all().filter(p=>!O(p).off),cats=['전체',...new Set(vis.map(p=>p.cat))];if(!cats.includes(S.cat))S.cat='전체';
@@ -166,18 +166,18 @@ function tMargin(){const m=S.margin,e=S.master[0],man=S.master.filter(p=>O(p).pr
 function tOrder(){const hasM=newO().some(o=>o.items.some(i=>!i.own));
  return `<div class="box"><h2>들어온 발주</h2>${S.orders.map(o=>`<div class="al"><div class="t"><b>${esc(o.no)} · ${esc(o.mname)}</b> <span class="tag ${o.st==='접수'?'gold':'green'}">${o.st}</span><br>${o.items.map(i=>`${esc(i.name)} × ${i.q}${i.own?' <span class="tag">자체상품</span>':''}`).join('<br>')}<br><small>${esc(o.to.n)} / ${esc(o.to.t)} / ${esc(o.to.a)}</small></div><b>${won(o.sum)}</b>${o.st==='접수'?`<button class="btn g s" data-a="done" data-id="${o.id}">처리 완료</button>`:''}</div>`).join('')||'<div class="al mut">업체 화면에서 발주를 넣으면 여기에 뜹니다.</div>'}</div>
  <div class="box"><h2>마스터로 보낼 발주</h2><div class="mut">새 발주 가운데 마스터 상품만 모읍니다. 자체상품은 빠집니다.</div><div class="row"><button class="btn" data-a="mk" ${hasM?'':'disabled'}>발주 모으기</button></div>${S.copy?`<pre>${esc(S.copy)}</pre><div class="row"><button class="btn g" data-a="cp">📋 복사</button></div>`:''}</div>`}
-function tMember(){return `<div class="box"><h2>회원</h2>${S.members.map(m=>`<div class="al"><div class="t"><b>${esc(m.name)}</b> <small>${esc(m.uid)}</small></div><span class="tag ${m.ok?'green':'gold'}">${m.ok?'승인됨':'확인 전'}</span><button class="btn s ${m.ok?'r':''}" data-a="ok" data-id="${m.id}">${m.ok?'막기':'승인'}</button></div>`).join('')}</div>`}
+function tMember(){return `<div class="box"><h2>회원</h2><div class="mut">가입하면 모두 일반 회원입니다. 관리자로 바꾼 사람은 공급가와 마진까지 모두 볼 수 있습니다.</div>${S.members.map(m=>`<div class="al"><div class="t"><b>${esc(m.name)}</b> <small>${esc(m.uid)}</small></div><span class="tag ${m.ok?'green':'gold'}">${m.ok?'승인됨':'확인 전'}</span>${m.owner?'<span class="tag">대표 관리자 · 변경 불가</span>':`<select class="in" data-role="${m.id}" aria-label="${esc(m.name)} 권한" ${m.ok?'':'disabled'}><option value="u" ${m.adm?'':'selected'}>일반 회원</option><option value="a" ${m.adm?'selected':''}>관리자</option></select><button class="btn s ${m.ok?'r':''}" data-a="ok" data-id="${m.id}">${m.ok?'막기':'승인'}</button>`}</div>`).join('')}</div>`}
 function tSet(){return `<div class="box"><h2>업체명</h2><div class="mut">업체 화면과 관리자 화면 맨 위, 브라우저 탭 이름이 같이 바뀝니다.</div><div class="row"><input class="in" id="sn" maxlength="30" aria-label="업체명" style="flex:1;max-width:320px" value="${esc(S.shop)}"><button class="btn" data-a="shopname">저장</button></div></div>`}
 function sim(){return `<div class="box sim"><h2>🧪 시연용: 마스터 쪽에서 이런 일이 생기면</h2><div class="mut">실제 사이트에는 없는 칸입니다. 눌러 보면 알림과 판매가가 바뀝니다.</div><div class="row"><select class="in" id="sp" aria-label="시연할 상품">${S.master.map(p=>`<option value="${p.id}" ${p.id===S.sp?'selected':''}>${esc(p.name)}${O(p).price!=null?' (직접 수정)':''}</option>`).join('')}</select><button class="btn g s" data-a="s_up">공급가 1,000원 인상</button><button class="btn g s" data-a="s_dn">500원 인하</button><button class="btn g s" data-a="s_out">품절 / 재입고</button><button class="btn g s" data-a="s_new">신상품 등록</button><button class="btn g s" data-a="s_conn">${S.conn?'연결 끊기':'다시 연결'}</button></div></div>`}
 
-function draw(){document.title=S.shop+(S.view==='admin'?' 관리자':'')+' 초안 v0.2';document.getElementById('vShop').className=S.view==='shop'?'on':'';document.getElementById('vAdmin').className=S.view==='admin'?'on':'';document.getElementById('app').innerHTML=S.view==='shop'?shop():admin();save()}
+function draw(){document.title=S.shop+(S.view==='admin'?' 관리자':'')+' 초안 v0.3';document.getElementById('vShop').className=S.view==='shop'?'on':'';document.getElementById('vAdmin').className=S.view==='admin'?'on':'';document.getElementById('app').innerHTML=S.view==='shop'?shop():admin();save()}
 const val=i=>(document.getElementById(i)?.value||'').trim();
 const num=s=>{const t=String(s).replace(/[,\s원]/g,'');return /^\d+$/.test(t)?parseInt(t,10):NaN};
 const A={
  view(d){S.view=d.v},tab(d){S.tab=d.v},cat(d){S.cat=d.v},
  reset(){const v=S.view;S=fresh();S.view=v;toast('처음 상태로 돌렸습니다')},
  shopname(){const n=val('sn');if(!n)return toast('업체명을 적어 주세요');S.shop=n;toast('업체명을 바꿨습니다')},
- logout(){S.me=null;S.cart={}},login(d){S.me=+d.id},
+ logout(){S.me=null;S.cart={}},login(d){const m=S.members.find(x=>x.id===+d.id);S.me=m.id;S.view=m.adm?'admin':'shop'},
  join(){const n=val('jn'),u=val('ju');if(!n||!u)return toast('업체명과 아이디를 적어 주세요');if(S.members.some(m=>m.uid===u))return toast('이미 있는 아이디입니다');const id=Math.max(0,...S.members.map(m=>m.id))+1;S.members.push({id,name:n,uid:u,ok:false});S.me=id},
  add(d){const q=num(val('n_'+d.id));if(!(q>0))return toast('수량을 1 이상으로 적어 주세요');S.cart[d.id]=(S.cart[d.id]||0)+q;toast('담았습니다. 아래에서 발주하세요')},
  del(d){delete S.cart[d.id]},
@@ -192,7 +192,7 @@ const A={
  done(d){S.orders.find(o=>o.id===+d.id).st='처리 완료';S.copy=''},
  mk(){S.copy=newO().flatMap(o=>o.items.filter(i=>!i.own).map(i=>[i.mname,i.q,o.to.n,o.to.t,o.to.a].join('\t'))).join('\n')},
  cp(){const t=S.copy;(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>toast('복사했습니다'),()=>toast('복사가 막혔습니다. 글을 직접 선택해 주세요'))},
- ok(d){const m=S.members.find(x=>x.id===+d.id);m.ok=!m.ok},
+ ok(d){const m=S.members.find(x=>x.id===+d.id);if(m.owner)return;m.ok=!m.ok;if(!m.ok)m.adm=false},
  s_up(){chg(1000)},s_dn(){chg(-500)},
  s_out(){const p=simP();p.stock=p.stock==='out'?'ok':'out';alert_(p.stock==='out'?'🚫':'✅',nm(p)+(p.stock==='out'?' 품절':' 재입고'));toast('반영됐습니다')},
  s_new(){const i=S.master.length+1;S.master.unshift({...P('m'+Date.now(),'군산','수산','샘플 신상품 '+i,'냉동 · 1팩',7000,4000,'14시','🆕')});alert_('🆕',`신상품 1개: 샘플 신상품 ${i}`);toast('신상품이 들어왔습니다')},
@@ -202,7 +202,8 @@ function chg(x){const p=simP(),b=p.supply,bs=sell(p);if(b+x<500)return toast('�
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;A[b.dataset.a](b.dataset);draw()});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='q'){S.q=t.value;document.getElementById('grid').innerHTML=cards(all().filter(p=>!O(p).off));save()}else if(t.id==='aq'){S.aq=t.value;document.getElementById('rows').innerHTML=rows();save()}else if(t.dataset.to){S.to[t.dataset.to]=t.value;save()}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
- if(d.f){const p=find(d.id),v=t.value.trim();
+ if(d.role){const m=S.members.find(x=>x.id===+d.role);if(m&&m.ok&&!m.owner){const up=t.value==='a';if(!up||confirm(m.name+' 님을 관리자로 바꿀까요?\n공급가와 마진까지 모두 볼 수 있게 됩니다.')){m.adm=up;toast(m.name+(up?' 님을 관리자로 바꿨습니다':' 님을 일반 회원으로 바꿨습니다'))}}draw()}
+ else if(d.f){const p=find(d.id),v=t.value.trim();
   if(d.f==='name'){if(isOwn(p)){if(v)p.name=v}else setOv(p.id,{name:v&&v!==p.name?v:undefined})}
   else{const n=num(v);if(v===''&&!isOwn(p))setOv(p.id,{price:undefined,base:undefined});else if(!(n>0))toast('판매가는 숫자로 적어 주세요');else if(isOwn(p))p.price=n;else if(n!==sell(p)){setOv(p.id,{price:n,base:p.supply});if(n<p.supply)toast('⚠️ 공급가보다 싸게 파는 가격입니다')}}
   setTimeout(draw,250)}
