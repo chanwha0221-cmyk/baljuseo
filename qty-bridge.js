@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-17d';
+  var QTYB_VER = '2026-12-17e';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4519,6 +4519,73 @@
   window.__QTYB_ALARM_H = function (ev) { if (ev.key === ALARM) afAlarmLoad(ev.newValue); };
   window.addEventListener('storage', window.__QTYB_ALARM_H);
   try { afAlarmLoad(localStorage.getItem(ALARM)); } catch (e) {}
+  /* 🔁 중복 발주 띠 (2026-12-17 홍팀장 «중복 발주 발견하면 나한테 바로 알려줘, 왜 중복인지도»)
+     판정은 서버 dupscan(발주 서버 dupscan.ts). 빨간 막힘 띠와 따로 둔다 — 그쪽은 다음 알림이 오면 덮여서 버튼이 사라진다.
+     [둘 다 맞음] = 멈춘 줄을 풀고 바로 다음 판에 내보낸다 · [확인] = 띠만 닫는다(멈춘 줄은 계속 멈춰 있다). */
+  var DUP = 'qtybDup', DUPSEEN = 'qtybDupSeen';
+  function dupRead(k) { var o = null; try { o = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) {} return o && o.d === afKst().toISOString().slice(0, 10) ? o : { d: afKst().toISOString().slice(0, 10), l: [] }; }
+  function dupText(x) {
+    return x.v + ' / ' + x.who + ' / ' + x.item + '\n이유: ' + x.why + '\n위치: ' + x.places
+      + '\n' + (x.hold ? '→ 겹친 ' + x.hold + '줄은 등록 안 하고 당일에 멈춰 둠. 하나만 맞으면 당일에서 그 줄을 지우세요.'
+        : /당일|재고 없음/.test(x.places) ? '→ 하나만 맞으면 남은 줄을 시트에서 지우세요.' : '→ 이미 모두 나감. 하나만 맞으면 발주 웹에서 취소하고 시트 줄도 지우세요.');
+  }
+  function dupBar() {
+    var old = document.getElementById('qtyb-dup'); if (old) old.remove();
+    if (!document.body) return;
+    var seen = dupRead(DUPSEEN).l, list = dupRead(DUP).l.filter(function (x) { return seen.indexOf(x.sig) < 0; });
+    if (!list.length) return;
+    var d = document.createElement('div'); d.id = 'qtyb-dup';
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483646;max-height:45vh;overflow:auto;background:#7c2d12;color:#fff;padding:10px 18px;font:600 14px/1.5 sans-serif;box-shadow:0 -3px 14px rgba(0,0,0,.35)';
+    var h = document.createElement('div'); h.style.cssText = 'font-size:15px;font-weight:800'; h.textContent = '🔁 중복 발주 의심 ' + list.length + '건'; d.appendChild(h);
+    list.forEach(function (x) {
+      var r = document.createElement('div'); r.style.cssText = 'margin-top:8px;white-space:pre-wrap;border-top:1px solid rgba(255,255,255,.3);padding-top:6px';
+      r.appendChild(document.createTextNode(dupText(x) + '\n'));
+      var btn = function (t, f) { var b = document.createElement('button'); b.textContent = t; b.style.cssText = 'margin:5px 8px 0 0;padding:4px 14px;border:0;border-radius:6px;background:#fff;color:#7c2d12;font-weight:800;cursor:pointer'; b.onclick = function () { f(b); }; r.appendChild(b); };
+      var close = function () { var o = dupRead(DUPSEEN); o.l.push(x.sig); localStorage.setItem(DUPSEEN, JSON.stringify(o)); dupBar(); };
+      if (x.hold) btn('둘 다 맞음 — 보내기', function (b) {
+        b.disabled = true; b.textContent = '푸는 중…';
+        afApi('dupscanok', { sig: x.sig }).then(function (j) {
+          if (!j || !j.ok) throw new Error((j && j.error) || '응답 없음');
+          localStorage.setItem('qtybAfLater', '1'); close();          // 자동 탭이 1분 안에 한 판 돈다
+        }).catch(function (e) { b.disabled = false; b.textContent = '못 풀었습니다 — 다시 누르기'; afSay('🔁 중복 풀기 실패: ' + ((e && e.message) || e)); });
+      });
+      btn('확인', close);
+      d.appendChild(r);
+    });
+    document.body.appendChild(d);
+  }
+  if (window.__QTYB_DUP_H) window.removeEventListener('storage', window.__QTYB_DUP_H);
+  window.__QTYB_DUP_H = function (ev) { if (ev.key === DUP || ev.key === DUPSEEN) dupBar(); };
+  window.addEventListener('storage', window.__QTYB_DUP_H);
+  setTimeout(function () { try { dupBar(); } catch (e) {} }, 0);
+  /* 등록 직전 — 멈출 줄을 빼고 돌려준다. 확인을 못 하면 발주는 그대로 가되 «확인 못 함» 을 알린다 */
+  function afDup(rows) {
+    var lim = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('40초 동안 답이 없음')); }, 40000); });
+    return Promise.race([afApi('dupscan'), lim]).then(function (j) {
+      if (!j || !j.ok || !Array.isArray(j.list) || !Array.isArray(j.keys)) throw new Error((j && j.error) || '응답 없음');
+      var r = afDupCut(rows, j.keys), was = dupRead(DUP).l.map(function (x) { return x.sig; });
+      var nw = j.list.filter(function (x) { return was.indexOf(x.sig) < 0; });
+      try { localStorage.setItem(DUP, JSON.stringify({ d: afKst().toISOString().slice(0, 10), l: j.list })); } catch (e) {}
+      dupBar();
+      if (nw.length) {
+        afBeep(); afSay('🔁 중복 발주 의심 ' + nw.length + '건: ' + nw.map(function (x) { return x.v + ' ' + x.who + ' ' + x.item; }).join(' / ').slice(0, 300));
+        try { if (window.Notification && Notification.permission === 'granted') new Notification('🔁 중복 발주 의심 ' + nw.length + '건', { body: nw.map(dupText).join('\n\n').slice(0, 250), tag: 'qtyb-dup', renotify: true, requireInteraction: true }); } catch (e) {}
+      }
+      return { rows: r.rows, cut: r.cut, n: j.list.length };
+    }).catch(function (e) {
+      var m = (e && e.message) || String(e);
+      afSay('🔁 중복 확인 못 함 — ' + m);
+      var sig = afKst().toISOString().slice(0, 13);
+      if (localStorage.getItem('qtybDupErr') !== sig) { localStorage.setItem('qtybDupErr', sig); afAlarm('🔁 중복 발주 확인을 못 했습니다', '발주는 그대로 넣습니다. 겹친 주문이 있는지 직접 봐 주세요 — ' + m); }
+      return { rows: rows, cut: 0, n: 0, err: m };
+    });
+  }
+  function afDupCut(rows, keys) {                               // 같은 글자 줄이 여럿이면 멈추라는 개수만큼만, 아래 줄부터
+    var left = {}, cut = 0, t = function (k) { return String(k).replace(/\t+$/, ''); };
+    keys.forEach(function (k) { left['k' + t(k)] = (left['k' + t(k)] || 0) + 1; });
+    var out = rows.slice().reverse().filter(function (r) { var k = 'k' + t(r.k); if (left[k] > 0) { left[k]--; cut++; return false; } return true; }).reverse();
+    return { rows: out, cut: cut };
+  }
   /* 판이 막혔을 때 — 마감 걸린 상품을 맨 앞에 적은 글을 돌려준다(서버 기록·폰 알림도 이 글을 쓴다) */
   function afFailAlarm(step, msg) {
     if (AF_NIGHT) return msg;
@@ -4720,12 +4787,16 @@
       }
       if (skipLate) rows = rows.filter(function (r) { return !afLateItem(r.k); });   // ⏰ 재고 없음으로 못 내렸어도 나머지는 등록한다
       if (HELD) { var all = rows.length; rows = rows.filter(function (r) { return !afHeldLine(r.k, HELD); }); n.heldRows = all - rows.length; }   // ✋ 안 잡힌 상품 줄은 당일에 남긴다
+      step = '중복 확인';
+      return afDup(rows).then(function (du) {                                  // 🔁 12-17 날짜가 달라도 겹치는 주문은 멈추고 알린다
+      rows = du.rows; n.dup = du.cut; n.dupN = du.n; if (du.err) n.dupErr = du.err;
       if (rows.length && !j.hasToday) throw new Error('오늘 날짜 탭(' + j.today + ')이 없습니다 — 「📅 오늘 날짜 시트 생성」 먼저');
       step = '잡은 수량 확인';
       return afHoldGate(rows, j.today).then(function (g) {
         GATED = g.bad;
         if (g.bad.length) afSay('🔒 안 잡혀서 등록 안 함: ' + g.bad.map(function (b) { return b.raw + ' ' + b.need + '개(' + b.why + ')'; }).join(' / ').slice(0, 400));
         return regPut(j, g.rows, tryN, overOk, skipLate);
+      });
       });
     }
     function regPut(j, rows, tryN, overOk, skipLate) {
@@ -4808,6 +4879,8 @@
       }
       var msg = r.nothing ? '당일에 보낼 줄 없음' : r.f3only ? ('F3 통과 ' + n.rows + '줄 — F4 는 꺼져 있어 멈춤') : ('등록 ' + n.rows + '줄 · 오늘 탭 ' + n.moved + '줄');
       if (n.later) msg += ' · 🆕 대조 뒤 들어온 ' + n.later + '줄은 다음 판으로';
+      if (n.dup) msg += ' · 🔁 중복 의심 ' + n.dup + '줄은 당일에 멈춰 둠';
+      if (n.dupErr) msg += ' · 🔁 중복 확인 못 함';
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
       if (AF.late) msg += ' · ⏰ 마감 지나 못 보냄: ' + afLateText(AF.late);
       msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + (n.over ? '⚖️ ' + n.over + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
