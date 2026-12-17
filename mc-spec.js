@@ -52,6 +52,14 @@
         if (!sj || !sj.ok) throw new Error((sj && sj.error) || '스펙 저장 실패');
         saved = sj.saved || 0;
       }
+      /* 📄 상세 본문·사진도 이어서 모은다(mc-doc.js, 2026-12-17) — 기다리지 않는다. 실패해도 보내기·스펙은 이미 끝났다. */
+      (async function () {
+        try {
+          if (!window.MCDOC) await new Promise(function (res, rej) { var s = document.createElement('script'); s.src = 'https://chanwha0221-cmyk.github.io/baljuseo/mc-doc.js?v=' + Date.now(); s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+          var dr = await window.MCDOC.run(API, KEY, 60);
+          if (dr && dr.need) console.log('📄 상세 모음 ' + dr.saved + '개 새로, 그대로 ' + dr.same + ', 못 읽음 ' + dr.fail.length + ', 거절 ' + dr.rejected.length);
+        } catch (e) { console.warn('📄 상세 모으기 실패 — ' + (e && e.message ? e.message : e)); }
+      })();
       return { need: need.length, total: nj.total || need.length, saved: saved, miss: miss };
     }
   };

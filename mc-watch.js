@@ -243,6 +243,7 @@
       }
     } catch (e) { dayTxt = '당일 못 보냄: ' + (e && e.message ? e.message : e); }
 
+    /* 📄 mc-spec.js 가 스펙 뒤에 상세 본문·사진(mc-doc.js → 표 product_docs)도 이어서 모은다 (2026-12-17) */
     /* 📋 ※ 스펙 — 스펙이 아직 없는 상품만 masterc 상세에서 긁어 보낸다(mc-spec.js, mc-list·mc-day 와 같은 것).
        (2026-10-27 홍팀장 「보내기를 안 누르는 시스템을 만든 건데」 — 감시 창엔 이 단계가 빠져 있어서 새 상품 카드 스펙이 비었다) */
     var specTxt = '';
