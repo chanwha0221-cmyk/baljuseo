@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-17c';
+  var QTYB_VER = '2026-12-17d';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -3942,7 +3942,7 @@
           + (jobs.length > 15 ? '\n…' : '')
           + '\n\n증량요청 사유 : ' + why)) return;
 
-      var btn = this, ok = 0, bad = [], skip = [];
+      var btn = this, ok = 0, bad = [], badX = [], skip = [];
       btn.disabled = true;
       var log = el('qtyb-runlog');
       (function step(i) {
@@ -3958,7 +3958,7 @@
             + (skip.length ? ' · ' + skip.length + '건 건너뜀' : '')
             + (bad.length ? ' · ' + bad.length + '건 실패' : '');
           /* ✅ 눌렀다는 표시를 다음 대조까지 남긴다 — 바로 아래 scanAll 이 화면을 새로 그려도 안 지워진다 */
-          RUN_DONE = { at: Date.now(), ok: ok, skip: skip.length, bad: bad.length, skipList: skip.slice(), badList: bad.slice() };
+          RUN_DONE = { at: Date.now(), ok: ok, skip: skip.length, bad: bad.length, skipList: skip.slice(), badList: bad.slice(), badX: badX.slice() };
           var h2 = '';
           if (bad.length)  h2 += '<b style="color:#b91c1c">안 된 것</b><br>' + bad.map(esc).join('<br>');
           if (skip.length) h2 += (h2 ? '<br><br>' : '') + '<b>건너뛴 것</b> — 이미 되어 있어 다시 걸지 않았습니다<br>' + skip.map(esc).join('<br>');
@@ -3982,6 +3982,7 @@
           else ok++;
         }, function (e) {
           bad.push('· [' + j.t + '] ' + j.x.row.name + ' — ' + (e.message || e));
+          badX.push({ t: j.t, n: j.n, x: j.x, err: String((e && e.message) || e) });
         }).then(function () { setTimeout(function () { step(i + 1); }, 320); });
       })(0);
     };
@@ -4019,7 +4020,7 @@
           at: hhmm(),
           lines: j.done.reduce(function (s, d) { return s + (+d.moved || 0); }, 0),
           units: j.done.reduce(function (s, d) { return s + (+d.units || 0); }, 0),
-          miss: j.miss.length, errs: j.errs.length
+          miss: j.miss.length, errs: j.errs.length, done: j.done
         };
         var mark = el('qtyb-sendmark'); if (mark) mark.innerHTML = sendDoneBadge();
         var m = (CFG.mark ? '📝 처리 메시지를 남겼습니다 (' + CFG.mark + '열)\n\n' : '🚫 재고 없음으로 내렸습니다\n\n')
@@ -4284,7 +4285,7 @@
             throw afStopErr('수량 웹에 ' + c.done + '/' + c.total + '건 걸고 멈춤 — 건 것: ' + (c.list.join(', ') || '없음') + ' · 재고 없음 이동·발주 웹은 안 했고 당일 시트 그대로', '판정대로 실행');
           }
           needDraw();
-          out.run = { ok: ((out.run && out.run.ok) || 0) + RUN_DONE.ok, skip: RUN_DONE.skip, bad: RUN_DONE.bad, badList: RUN_DONE.badList || [], skipList: RUN_DONE.skipList || [] };
+          out.run = { ok: ((out.run && out.run.ok) || 0) + RUN_DONE.ok, skip: RUN_DONE.skip, bad: RUN_DONE.bad, badList: RUN_DONE.badList || [], badX: RUN_DONE.badX || [], skipList: RUN_DONE.skipList || [] };
         });
     };
     return afGate('당일 읽고 대조', '아무것도 안 했습니다 — 당일 시트·수량 웹 그대로').then(function () {
@@ -4303,9 +4304,14 @@
         afSay('🔁 안 잡힌 것 ' + afHeldHits().length + '건 — 한 번 더 잡는 중');
         return afGate('안 잡힌 것 다시 잡기', '수량 웹에 판정대로 걸었습니다 — 재고 없음 이동·발주 웹은 안 했고 당일 시트 그대로').then(runOnce);
       }).then(function () {
-        /* 못 잡은 상품은 남기고 간다. 잡기 말고 다른 것(사용·대기·증량)이 실패했으면 예전처럼 멈춘다 */
+        /* 못 잡은 상품은 남기고 간다.
+           🔴 2026-12-17 홍팀장 «실패한 건 재고 없음으로 이동시켜, 어떤 상품인지 알려주고, 그럼 내가 수동으로 확인» —
+              대기·증량이 실패해도 판을 멈추지 않는다. 못 채운 몫(hole)은 아래 재고 없음 이동이 그대로 내리고, 나머지는 등록까지 간다.
+              🌙 밤 판은 내리지도 등록하지도 않으니 예전처럼 실패로 적고 10분 뒤 다시 건다. */
         var other = out.run.badList.filter(function (x) { return !/^· \[잡기\]/.test(x); });
-        if (other.length) throw new Error('수량 웹에 못 건 것 ' + other.length + '건 — ' + other.join(' ').slice(0, 300));
+        out.fail = out.run.badX.filter(function (b) { return b.t !== '잡기'; });
+        if (other.length && !AF_NIGHT) afSay('✋ 수량 웹에 못 건 것 ' + other.length + '건 — 멈추지 않고 계속: ' + other.join(' ').slice(0, 300));
+        if (other.length && AF_NIGHT) throw new Error('수량 웹에 못 건 것 ' + other.length + '건 — ' + other.join(' ').slice(0, 300));
         out.held = afHeldHits();
         if (out.held.length) {
           out.heldWhy = afSetList().join(' / ') + (out.run.badList.length ? ' · 실패: ' + out.run.badList.join(' ') : '');
@@ -4340,6 +4346,23 @@
       }).then(function () { return afSleep(4000); });       // 뒤따르는 «사용 수량 맞추기» 가 끝나게 잠깐
       });
     }).then(function () { AF.dlg = dlg; return out; }, function (e) { AF.dlg = dlg; throw e; });   // 확인창 대신 받기는 판이 끝나고 15초 뒤 푼다(뒤늦은 «사용 수량» 알림창이 빈 탭을 막지 않게)
+  }
+  /* ✋ 12-17 못 건 상품 → 한 상품에 한 줄. 어디로 갔는지는 시트가 돌려준 결과(SEND_DONE.done)로만 말한다 */
+  function afFailList(fail, sent) {
+    var by = {}, order = [], moved = {};
+    ((sent && sent.done) || []).forEach(function (d) { moved[nk(d.name)] = (moved[nk(d.name)] || 0) + (+d.units || 0); });
+    (fail || []).forEach(function (b) {
+      var nm = b.x.raw || b.x.row.name, k = nk(nm);
+      if (!by[k]) { by[k] = { raw: nm, row: b.x.row, t: [], err: b.err, need: moved[k] || b.x.hole || 0, out: moved[k] || 0, short: 0 }; order.push(k); }
+      by[k].t.push(b.t);
+      if (b.t !== '사용') { by[k].short = 1; by[k].err = b.err; }
+    });
+    return order.map(function (k) { return by[k]; });
+  }
+  function afFailText(l) {
+    return l.map(function (f) {
+      return f.raw + ' ' + f.t.join('·') + ' 실패 → ' + (f.out ? f.out + '개 재고 없음으로 내림' : f.short ? '재고 없음으로 안 내려감, 당일 확인' : '사용 수량만 못 적음') + ' (' + f.err.slice(0, 120) + ')';
+    }).join(' / ');
   }
   /* ⑤ 발주 웹 — 숨은 틀(같은 사이트라 바로 만질 수 있다). 사람 탭(wk.php)은 건드리지 않는다. */
   /* ⚖️ F4 확인창 «수량웹에서 잡은 수량보다 많이 넣는 발주가 있습니다» 줄 읽기 — 발주 웹 wk.js 문구 그대로:
@@ -4505,7 +4528,7 @@
     else if (dl && !reg && !(LAST_HITS || []).length) head = '⏰ ' + dl + '시 마감 전인데 발주가 막힘(대조 전이라 상품은 모름)';
     var sig = step + '|' + msg, same = false;
     try { same = localStorage.getItem('qtybAlarmSig') === sig; localStorage.setItem('qtybAlarmSig', sig); } catch (e) {}
-    if (head || !same) afAlarm(head ? '🚨 마감 전 발주 안 넘어감 — 지금 손으로 넣어야 합니다' : '⛔ 자동 발주 막힘', (head ? head + '\n' : '') + step + ' — ' + msg);
+    if (head || !same) afAlarm(head ? '🚨 마감 전 발주 안 넘어감 — 지금 손으로 넣어야 합니다' : step === '일부 남김' ? '✋ 못 건 상품 있음 — 직접 확인해 주세요 (나머지는 진행함)' : '⛔ 자동 발주 막힘', (head ? head + '\n' : '') + step + ' — ' + msg);
     return (head ? head + ' · ' : '') + msg;
   }
   /* 판이 끝나지 않고 마감이 닥칠 때(:56, 16시 마감은 :58) — 기다리다 마감을 넘기지 않게 한 번 */
@@ -4644,6 +4667,7 @@
     var SNAP = null;                                                           // 🔒 12-16 대조 직전 당일 줄(E:N 글자 → 개수) — 여기 있던 줄만 등록한다
     try { localStorage.removeItem('qtybAfLater'); } catch (e) {}
     var GATED = [];                                                            // 🔒 12-16 등록 직전 확인에서 걸려 당일에 남긴 상품
+    var FAILS = [];                                                            // ✋ 12-17 대기·증량·사용을 못 건 상품 — 판은 계속 가고 끝에 알린다
     var HELD = null, heldHits = [];                                            // ✋ 12-15 안 잡혀 당일에 남기는 상품
     AF.reg = false; AF.late = null; LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
     var night = afNightNow();
@@ -4764,6 +4788,7 @@
     return pendP.then(night || NOW ? function () {} : noneP)   // ⚡ 버튼 판은 재고 없음을 나중에(다음 1분 확인 때 따로 돈다)
       .then(night ? function () {} : afSnap).then(function () { step = '대조'; return afQty(); }).then(function (q) {
       n.run = q.run ? q.run.ok : 0; n.out = q.sent ? q.sent.lines : 0;
+      FAILS = afFailList(q.fail, q.sent); if (FAILS.length) n.fail = afFailText(FAILS).slice(0, 1500);
       if (NOW) { nowShown = true; afNowResult(!!q.empty); }                       // 등록(F3·F4)보다 먼저 결과부터 보여 준다
       try { localStorage.setItem('qtybAfShort', String(q.empty ? 0 : afShortCount())); } catch (e) {}
       if (night) return { night: true, empty: !!q.empty };
@@ -4786,11 +4811,12 @@
       if (n.manual) msg += ' · 손으로 보낸 ' + n.manual + '줄 건너뜀';
       if (AF.late) msg += ' · ⏰ 마감 지나 못 보냄: ' + afLateText(AF.late);
       msg = (n.pend ? '지난 판 등록분 ' + n.pend + ' 옮김 · ' : '') + (n.none ? '📦 재고 없음 ' + n.none + ' · ' : '') + (n.over ? '⚖️ ' + n.over + ' · ' : '') + '대조 실행 ' + (n.run || 0) + ' · 재고 없음 ' + (n.out || 0) + '줄 · ' + msg;
-      if (heldHits.length) {
+      if (heldHits.length || FAILS.length) {
         /* ✋ 남긴 것이 있으면 «막힘» 으로 적는다 → 10분 뒤 다시 잡고, 알림은 남은 것만. 잔여 숫자는 판마다 바뀌어 알림이 되풀이되니 글에 안 싣는다(n.heldWhy) */
         n.msg = msg;
-        LAST_HITS = heldHits;
-        var hm = '안 잡힌 ' + heldHits.length + '건만 당일에 남김: ' + heldHits.map(function (h) { return (h.raw || h.row.name) + ' ' + h.need + '개'; }).join(' / ')
+        LAST_HITS = heldHits.concat(FAILS.filter(function (f) { return f.short; }));
+        var hm = (FAILS.length ? '못 건 상품 ' + FAILS.length + '건: ' + n.fail : '') + (FAILS.length && heldHits.length ? ' · ' : '')
+          + (heldHits.length ? '안 잡힌 ' + heldHits.length + '건만 당일에 남김: ' + heldHits.map(function (h) { return (h.raw || h.row.name) + ' ' + h.need + '개'; }).join(' / ') : '')
           + (n.moved ? ' · 나머지 ' + n.moved + '줄은 등록함' : '');
         afSay('✋ ' + hm);
         try { hm = afFailAlarm('일부 남김', hm); } catch (x) {}
@@ -4808,6 +4834,7 @@
         return afApi('autoflowlog', { stopped: 1, step: '중지', msg: sm, n: n }).catch(function () {});
       }
       if (n.over) msg = '⚖️ ' + n.over + ' · ' + msg;
+      if (n.fail) msg += ' · ✋ 못 건 상품: ' + n.fail;
       afSay('⛔ ' + step + ' — ' + msg);
       try { msg = afFailAlarm(step, msg); } catch (x) {}
       return afApi('autoflowlog', { ok: false, step: step, msg: msg, n: n, late: afLateNew(AF.late) }).then(function (s) { afLateTold(AF.late, s); }).catch(function () {});
