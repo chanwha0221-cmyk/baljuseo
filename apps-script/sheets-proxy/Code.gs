@@ -36,7 +36,8 @@ var SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets/';
    되돌리기 = 이 값을 false 로 바꾸고 같은 배포 ID 로 재배포 + 클라이언트
    `sheets-proxy.js` 의 AUTH_OFF 도 false 로. 🚨 둘은 반드시 같이 바꾼다 —
    서버만 켜면 도구들이 session-expired 를 받고 비번 창도 못 띄워 통째로 멈춘다. */
-var AUTH_OFF = true;
+// 🔒 2026-12-17 홍팀장 「구글 시트가 전체 공개라고? 당장 막아」 → 다시 켬. 다시 끄지 말 것.
+var AUTH_OFF = false;
 
 function props_() { return PropertiesService.getScriptProperties(); }
 
@@ -226,7 +227,6 @@ var DEFAULT_PUBLIC = {
   // 도구시트·링크시트는 **카탈로그가 실제로 읽는 탭만** 연다.
   PUBLIC_READ: [
     '1bFfYmNNzPpIztK6_AD918Hu7s3JvaqkGGlwfIi6LxqY',   // 유통시트 (상품 목록·변동사항)
-    DOGU_ + '|카탈로그_계정',      // 로그인
     DOGU_ + '|상품이미지_v2',      // 상품 사진·스펙
     DOGU_ + '|상품링크',           // 링크 미러
     DOGU_ + '|상품분류',           // 카테고리
@@ -234,13 +234,12 @@ var DEFAULT_PUBLIC = {
     DOGU_ + '|추천상품',           // 추천
     DOGU_ + '|공지사항',           // 공지
     DOGU_ + '|소식글',             // 📰 소식글 게시판 (2026-09-01)
-    DOGU_ + '|업체전용상품',        // 🔐 업체 전용 상품 (2026-09-09) — 서버가 스냅샷에 실어 그 업체에게만 걸러 보낸다
-    DOGU_ + '|상품별판매',         // 머리글 한 줄만 읽는다(A1:ZZ1)
+    /* 🔴 2026-12-17 뺌 — 카탈로그_계정(업체 비밀번호 칸, 로그인은 Supabase 라 안 씀)·상품별판매(매출·마진)·업체전용상품.
+       카탈로그 서버는 시트를 직접 읽어(SNAP_DIRECT) 여기 없어도 된다. 다시 넣지 말 것. */
     LINK_ + '|링크',               // 링크 정본
     SURYANG_                       // 수량 리더 시트 — 아래 설명 참고
   ].join(','),
   PUBLIC_WRITE: [
-    DOGU_ + '|카탈로그_계정',
     SURYANG_
   ].join(',')
 };
