@@ -845,12 +845,15 @@ function buildOut(){
 
   /* 📦 합포장 후보 = 서로 다른 줄 2개 이상이 같은 집(받는분·주소·연락처·창고)으로 가는 묶음.
      묻기 전(HAP_YES=false)엔 줄마다 따로 나간다 — 묶는 건 [발주 넣기]에서 «합포장할까요?»에 [확인]했을 때만. */
+  /* 🚫 업체 규칙 hap:'no' = 묻지도 묶지도 않는다, 늘 줄마다 따로 (2026-12-17 홍팀장 「대상수산 시키지도 않는데 왜 자꾸 합포장 하냐」 —
+     대신 발주에서 [확인]을 이어 누르다 12-14·12-17 또 묶임). 다른 업체는 예전대로 묻는다. */
+  const noHap = vflag('hap') === 'no';
   const hap = [];
   groups.forEach(g => {
     const rs = new Set(g.items.map(it => it.ri));
     if(rs.size > 1) hap.push({rcv:S(g.rcv), lines:g.items.map(it => itemText(it.name, it.qty))});
   });
-  if(!HAP_YES && hap.length){
+  if((!HAP_YES || noHap) && hap.length){
     const g2 = new Map();
     groups.forEach((g, key) => {
       if(new Set(g.items.map(it => it.ri)).size <= 1){ g2.set(key, g); return; }
@@ -958,7 +961,7 @@ function buildOut(){
       split.push({name:it.name, qty:it.qty, cap:it.cap, chunks:chunks.slice(), rcv:S(g.rcv)});
     });
   });
-  return {nine, ten, notes, warn, merged, split, hap};
+  return {nine, ten, notes, warn, merged, split, hap: noHap ? [] : hap};
 }
 const tsv = rows => rows.map(r => r.join('\t')).join('\n');
 
