@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-17a';
+  var QTYB_VER = '2026-12-17b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4505,6 +4505,7 @@
   function afSlowAlarm() {
     var k = afKst(), dl = afDlNext(), mm = k.getUTCMinutes();
     if (!dl || mm < (dl === 16 ? 58 : 56)) return;
+    if (AF.reg) return;      // 🔕 12-17 홍팀장 «등록 끝난 뒤엔 울리지 마» — 시트만 옮기는 중. 옮기기가 실패하면 afFailAlarm 이 따로 알린다
     var key = k.toISOString().slice(0, 13);
     if (AF.slowKey === key) return;
     AF.slowKey = key;
@@ -4637,7 +4638,7 @@
     try { localStorage.removeItem('qtybAfLater'); } catch (e) {}
     var GATED = [];                                                            // 🔒 12-16 등록 직전 확인에서 걸려 당일에 남긴 상품
     var HELD = null, heldHits = [];                                            // ✋ 12-15 안 잡혀 당일에 남기는 상품
-    AF.late = null; LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
+    AF.reg = false; AF.late = null; LAST_HITS = [];                                            // 🚨 12-14 지난 판 상품이 이번 판 알림에 섞이지 않게
     var night = afNightNow();
     AF_NIGHT = night; AF_DAYTAB = night ? afNightTab() : '';
     try { localStorage.setItem('qtybAfLastMode', night ? 'night' : 'day'); } catch (e) {}
@@ -4736,6 +4737,7 @@
           });
         }
         if (!w.done) return { f3only: true, w: w };
+        AF.reg = true;                                      // 발주 웹 등록(F4) 끝 — 마감 직전 알림은 여기까지만
         /* 🔒 12-08 등록(F4) 끝 — 옮기기 전에 적어 둔다. 이 뒤에 끊기거나(새로고침·끄기) 옮기기가 실패해도 다음 판이 먼저 옮긴다(두 번 등록 방지) */
         try { localStorage.setItem(AF_PEND, JSON.stringify({ keys: keys, at: Date.now() })); } catch (e) {}
         step = '오늘 탭 이동';
