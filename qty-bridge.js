@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-17e';
+  var QTYB_VER = '2026-12-17f';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -160,6 +160,8 @@
     document.addEventListener('click', humanTouch, true);
   } catch (e) {}
   try {
+    var mKey = /[#&]qtybkey=([A-Za-z0-9_-]{20,})/.exec(location.hash || '');
+    if (mKey) { localStorage.setItem('qtybKey', mKey[1]); if (!/qtybsetup=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); }
     var mSet = /[#&]qtybsetup=([^&]*)/.exec(location.hash || '');
     if (mSet) {
       localStorage.setItem('qtybStockOn', '1');
@@ -231,7 +233,26 @@
        out  = 못 나가는 것 → 「재고 없음」
        back = 구해진 것 → 「당일」 */
   var SHEET_API = 'https://script.google.com/macros/s/AKfycbwPSxjTwCMx2n44G3SkG27Gxtq6CoomSEGm3NYoste9zij0NRzSEOpALh_Fl6wNKEcQ/exec';   // 🔒 상설 웹앱 (2026-11-03) — 월 시트에 안 붙은 standalone(scriptId 16rKa09…). 시트는 패널이 보내는 ID 로 연다 → 시트가 관리팀으로 넘어가도 안 죽는다. (옛 9월·10월 시트 바인딩 웹앱은 소유권 이전 때마다 죽었음)
-  var SHEET_TOKEN = 'qtyb-2026-hcw';
+  /* 🔒 2026-12-17 열쇠는 이 파일에 적지 않는다 — 이 파일은 인터넷에 공개돼 있다(예전엔 적혀 있어서 누구나 당일 주문을 읽을 수 있었다).
+     브라우저에 한 번 넣어 두면 계속 쓴다: 시트 이름 자리의 경고를 누르거나 주소 뒤 #qtybkey=열쇠. */
+  var KKEY = 'qtybKey';
+  var KEY_OLD = 'qtyb-2026-hcw';   // ⏳ 갈아타는 동안만 — 자동 발주 PC 에 새 열쇠를 넣으면 이 줄과 웹앱의 QTYB_TOKEN_OLD 를 지운다
+  function hasKey() { try { return !!localStorage.getItem(KKEY); } catch (e) { return false; } }
+  function sheetKey() { try { return localStorage.getItem(KKEY) || KEY_OLD; } catch (e) { return KEY_OLD; } }
+  var sheetNameAgain = function () {};
+  function askSheetKey() {
+    var v = prompt('발주 시트 열쇠를 넣어 주세요 (이 PC 에 한 번만)', '');
+    v = String(v || '').trim();
+    if (!v) return;
+    // 맞는 열쇠인지 먼저 물어보고 맞을 때만 저장한다 — 틀린 것을 저장하면 자동 발주가 멈춘다
+    fetch(SHEET_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: v, sheet: SHEET_ID, action: 'ping' }) })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j || !j.ok) { alert('저장하지 않았습니다 — ' + ((j && j.error) || '답이 없습니다')); return; }
+        localStorage.setItem(KKEY, v);
+        alert('✅ 새 열쇠를 저장했습니다.');
+        sheetNameAgain();
+      }, function () { alert('저장하지 않았습니다 — 시트가 답하지 않습니다. 잠시 뒤 다시 눌러 주세요.'); });
+  }
 
   /* 🔴 IDX 는 긁기를 시작할 때 {} 로 비운다 — 그래서 «있다/없다» 로 보면 빈 것도 «있다» 가 된다.
      한 번 0줄로 끝나면 영영 다시 안 긁어, 대조가 전부 «못 찾음» 으로 나왔다(2026-09-28 21:18 실측).
@@ -298,9 +319,10 @@
 
   function sheetPost(action, rows, extra, ms) {
     if (!SHEET_ID) return Promise.reject(new Error(NO_SHEET));
-    var body = { token: SHEET_TOKEN, action: action, rows: rows || [], sheet: SHEET_ID, cfg: cfgWire() };
+    var body = { token: sheetKey(), action: action, rows: rows || [], sheet: SHEET_ID, cfg: cfgWire() };
     if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
     if (useMine()) { delete body.token; return connPost(body, ms ? Math.max(ms, 30000) : 90000); }
+    if (!body.token) return Promise.reject(new Error('🔑 이 PC 에 발주 시트 열쇠가 없습니다 — 여기를 눌러 넣어 주세요'));
     if (CFG.mark) return Promise.reject(new Error('📝 한 시트 모드(메시지 열)는 본인 구글 계정 연결에서만 됩니다 — ⚙️ 시트 모양의 메시지 열을 비워 주세요.'));
     /* ⏱ 읽기(tally)는 시간 제한을 건다 — 안 오는 요청이 60초씩 버티다 «Failed to fetch» 로 끝났다(2026-10-06). */
     var ac = (ms && typeof AbortController === 'function') ? new AbortController() : null;
@@ -1697,10 +1719,13 @@
         if (j.hasNone === false) miss.push('«' + CFG.none + '»');
         if (miss.length) { s.textContent = '⚠️ ' + j.name + ' — ' + miss.join('·') + ' 탭이 없습니다 (⚙️ 시트 모양 확인)'; s.style.color = '#c62828'; return; }
         s.textContent = '✅ ' + j.name + (useMine() && j.who ? ' · ' + j.who : ''); s.style.color = '#1a7f37';
+        if (!useMine() && !hasKey()) { s.textContent += ' · 🔑 여기를 눌러 새 열쇠를 넣어 주세요'; s.style.color = '#c62828'; s.style.cursor = 'pointer'; s.onclick = askSheetKey; }
       }, function (e) {
         s.textContent = '⚠️ ' + e.message; s.style.color = '#c62828';
+        if (/열쇠/.test(e.message || '')) { s.style.cursor = 'pointer'; s.onclick = askSheetKey; }
       });
     }
+    sheetNameAgain = function () { var s = el('qtyb-sname'); if (s) { s.onclick = null; s.style.cursor = ''; } sheetName(); };
     el('qtyb-sid').onchange = function () {
       var id = sheetIdFrom(this.value);
       if (!id) { el('qtyb-sname').textContent = '⚠️ 시트 주소가 아닙니다'; el('qtyb-sname').style.color = '#c62828'; return; }

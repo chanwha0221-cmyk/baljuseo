@@ -217,11 +217,6 @@ function doPost(e) {
    ⚠️ 시트를 통째로 열지 않는다. 도구시트엔 전체판매·업무관리 같은 내부 탭이 같이 있다. */
 var DOGU_ = '1t1E8TZ9442OvgFV6Ah5nK6gexHv7xxVFf0jBVDXFUzM';   // 도구시트
 var LINK_ = '1Gfjvk_4u-sFCm-u6xLE5idMxtqmBq9X3dC_BHanq-uQ';   // 상품정보 업데이트(링크 정본)
-/* 수량 리더 시트 — 팀끼리 재고 수량만 주고받는 표다(창고/상품명/수량/팀).
-   개인정보도 단가도 없다. 그래서 **비밀번호 없이** 열어둔다(홍팀장 2026-08-27 지시).
-   원래 이 도구는 로그인이 없었다. 오늘 개인키를 걷어내면서 로그인이 생겨버렸는데,
-   그건 보안이 아니라 **일하는 사람을 막는 것**이었다. 시트 하나만 여는 것이라 범위도 좁다. */
-var SURYANG_ = '1WrasAPb8uQLacnwOe2_vVZHD-3cQR7oYKLxOEB_k0SI';
 var DEFAULT_PUBLIC = {
   // 상품시트(유통시트)는 통째로 읽기 허용 — 거래처에게 보여주는 카탈로그 그 자체다.
   // 도구시트·링크시트는 **카탈로그가 실제로 읽는 탭만** 연다.
@@ -236,12 +231,10 @@ var DEFAULT_PUBLIC = {
     DOGU_ + '|소식글',             // 📰 소식글 게시판 (2026-09-01)
     /* 🔴 2026-12-17 뺌 — 카탈로그_계정(업체 비밀번호 칸, 로그인은 Supabase 라 안 씀)·상품별판매(매출·마진)·업체전용상품.
        카탈로그 서버는 시트를 직접 읽어(SNAP_DIRECT) 여기 없어도 된다. 다시 넣지 말 것. */
-    LINK_ + '|링크',               // 링크 정본
-    SURYANG_                       // 수량 리더 시트 — 아래 설명 참고
+    LINK_ + '|링크'                // 링크 정본
+    // 2026-12-17 수량 리더 시트도 뺌 — 쓰던 도구(변동공지·수량관리)가 이미 삭제됨
   ].join(','),
-  PUBLIC_WRITE: [
-    SURYANG_
-  ].join(',')
+  PUBLIC_WRITE: ''                 // 🔴 무인증 쓰기는 하나도 없다 (2026-12-17)
 };
 
 /* 🔴 2026-08-27 — 허용목록은 **코드가 정본이다.** Script Property 로 덮어쓰지 않는다.
@@ -259,50 +252,65 @@ function parseRules_(name) {
     });
 }
 
-// 경로에서 건드리는 탭 이름들을 뽑는다.
-// 예: {ID}/values/'카탈로그_계정'!C5?valueInputOption=RAW
-//     {ID}/values:batchGet?ranges='탭'!A1&ranges=...
-function tabsInPath_(path) {
-  var decoded;
-  try { decoded = decodeURIComponent(path); } catch (e) { decoded = path; }
-  var tabs = [];
-  var re = /'([^']+)'!|(?:values\/|ranges=)([^!'&?]+)!/g;
-  var m;
-  while ((m = re.exec(decoded)) !== null) tabs.push((m[1] || m[2]).trim());
-  return tabs;
+/* 🔴 무인증 요청은 **정해진 모양만** 통과시킨다 (2026-12-17).
+   예전엔 주소에서 탭 이름을 «찾아내는» 방식이라, 못 찾은 것은 그냥 통과했다. 실측으로 뚫린 것:
+     · ranges='상품분류'!A1 & ranges=상품별판매      (! 없는 범위는 안 보였다)
+     · 유통시트ID/../도구시트ID/values/…             (앞 ID 만 보고 통과)
+   → 모르는 모양·모르는 이름표는 전부 거절. 새 모양이 필요하면 여기에 «더한다».
+   허용: {ID}/values/{범위} · {ID}/values:batchGet?ranges=… · {ID}?ranges=…&fields=… (읽기만) */
+var A1_ = /^\$?[A-Za-z]{0,3}\$?\d{0,7}(:\$?[A-Za-z]{0,3}\$?\d{0,7})?$/;
+var Q_OK_ = { ranges: 1, fields: 1, majorDimension: 1, valueRenderOption: 1, dateTimeRenderOption: 1 };
+
+function dec_(x) { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return null; } }
+
+// "'탭'!A1:B2" · "탭!A1" → 탭 이름. 탭을 못 박지 않은 범위면 null
+function rangeTab_(range) {
+  var m = /^'((?:[^']|'')+)'!(.+)$/.exec(range) || /^([^'!]+)!(.+)$/.exec(range);
+  if (!m || !A1_.test(m[2])) return null;
+  return m[1].replace(/''/g, "'").trim();
 }
 
 function publicAllowed_(req) {
   var path = String(req.path || '');
   if (!path) return { ok: false, why: 'path 없음' };
   if (AUTH_OFF) return { ok: true };   // 🔓 게이트 꺼짐 — 허용목록을 따지지 않는다
+  if ((req.method || 'GET').toUpperCase() !== 'GET') return { ok: false, why: '비밀번호 없이는 쓸 수 없습니다' };
 
-  var method = (req.method || 'GET').toUpperCase();
-  var writing = (method !== 'GET');
-  var rules = parseRules_(writing ? 'PUBLIC_WRITE' : 'PUBLIC_READ');
-  if (!rules.length) return { ok: false, why: '무인증 접근이 설정돼 있지 않습니다' };
+  var bad = { ok: false, why: '허용되지 않은 요청 모양입니다' };
+  var m = /^([A-Za-z0-9_-]{20,})(\/values\/([^\/?#\\]+)|\/values:batchGet)?(?:\?([^#\\]*))?$/.exec(path);
+  if (!m) return bad;
 
-  var id = path.split(/[\/?:]/)[0];
-  var forSheet = rules.filter(function (r) { return r.id === id; });
+  var forSheet = parseRules_('PUBLIC_READ').filter(function (r) { return r.id === m[1]; });
   if (!forSheet.length) return { ok: false, why: '허용되지 않은 시트입니다' };
 
-  // 시트 전체를 연 규칙이 있으면 탭은 안 따진다
+  var ranges = [];
+  if (m[3]) {
+    var one = dec_(m[3]);
+    if (one === null || /\.\.|[\/\\]/.test(one)) return bad;
+    ranges.push(one);
+  }
+  var parts = m[4] ? m[4].split('&') : [];
+  for (var i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    var eq = parts[i].indexOf('=');
+    var k = eq < 0 ? parts[i] : parts[i].slice(0, eq);
+    if (Q_OK_[k] !== 1) return bad;
+    if (k !== 'ranges') continue;
+    var v = dec_(parts[i].slice(eq + 1));
+    if (v === null || eq < 0) return bad;
+    ranges.push(v);
+  }
+
+  // 시트 전체를 연 규칙(유통시트)이면 탭은 안 따진다
   if (forSheet.some(function (r) { return !r.tab; })) return { ok: true };
 
-  var allowedTabs = forSheet.map(function (r) { return r.tab; });
-  var tabs = tabsInPath_(path);
-
-  // 탭을 특정하지 못하는 요청(시트 전체 메타 조회 등)은 탭 제한이 걸린 시트에서는 막는다
-  if (!tabs.length) return { ok: false, why: '탭을 특정하지 않은 요청은 허용되지 않습니다' };
-
-  for (var i = 0; i < tabs.length; i++) {
-    if (allowedTabs.indexOf(tabs[i]) < 0) {
-      return { ok: false, why: '허용되지 않은 탭입니다: ' + tabs[i] };
+  if (!ranges.length) return { ok: false, why: '탭을 특정하지 않은 요청은 허용되지 않습니다' };
+  for (var j = 0; j < ranges.length; j++) {
+    var tab = rangeTab_(ranges[j]);
+    if (!tab) return { ok: false, why: '탭을 특정하지 않은 요청은 허용되지 않습니다' };
+    if (!forSheet.some(function (r) { return r.tab === tab; })) {
+      return { ok: false, why: '허용되지 않은 탭입니다: ' + tab };
     }
-  }
-  // 구조 변경(batchUpdate)은 무인증으로 절대 허용하지 않는다
-  if (/:batchUpdate\b/.test(path) && !/values:batchUpdate/.test(path)) {
-    return { ok: false, why: '구조 변경은 허용되지 않습니다' };
   }
   return { ok: true };
 }
