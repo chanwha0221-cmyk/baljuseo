@@ -192,7 +192,7 @@
         'width:min(340px,90vw);box-shadow:0 12px 40px rgba(0,0,0,.3)">' +
         '<div style="font-weight:700;font-size:16px;margin-bottom:6px">팀 비밀번호</div>' +
         '<div style="font-size:13px;color:#666;margin-bottom:14px">' +
-        (message || '이 브라우저에 30일간 저장됩니다.') + '</div>' +
+        (message || '이 브라우저에 1년간 저장됩니다.') + '</div>' +
         '<input type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;' +
         'padding:10px 12px;border:1px solid #ccc;border-radius:8px;font-size:15px">' +
         '<div class="err" style="color:#c00;font-size:12px;min-height:16px;margin-top:6px"></div>' +
