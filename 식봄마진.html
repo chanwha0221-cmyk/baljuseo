@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.21</title>
+<title>식봄 마진판 v1.22</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -229,6 +229,15 @@ async function sb(action,data){
 }
 async function saveKey(k,v){ await sb('mailset',{k,v:JSON.stringify(v)}); }
 
+/* 🐟 단계 상품 — 마찬엔 재고가 기본 상품 한 줄에만 있고, 식봄엔 단계마다 따로 올려 [옵션 그룹]으로 묶는다
+   (2026-12-18 홍팀장 「홍어 마진율 20%로 세팅, 초수·중수·고수·초고수는 옵션상품으로」「무료배송으로 만들어」).
+   재고·스펙은 base 를 보고, 무료배송이라 원가 = 원가 + 원가 택배비(cship, 안 오면 3,000)로 센다. 기본 상품은 올리지 않는다. */
+const FAMS=[{base:'흑산도 전통 홍어 500g',opts:['초수','중수','고수','초고수'],rate:0.20,ship:3000,size:'500g',wt:'700g',srl:23590106}];
+function famOf(n){ const k=key(n); return FAMS.find(f=>f.opts.some(o=>key(f.base+'('+o+')')===k))||null; }
+function stkKey(n){ const f=famOf(n); return key(f?f.base:n); }
+function rateMin(n){ const f=famOf(n); return f?f.rate:MIN_RATE; }
+function costReal(r){ const c=Number(r.cost)||0, f=famOf(r.n); return c>0&&f?c+(Number(r.cship)||f.ship):c; }
+function famCode(n){ const f=famOf(n); return f?'MASTER_'+f.srl+'_'+(f.opts.findIndex(o=>key(f.base+'('+o+')')===key(n))+1):''; }   // 게시글이 하나라 글번호 뒤에 단계 번호를 붙인다(1 초수 ~ 4 초고수)
 function compute(){
   ROWS=(LIST.rows||[]).map(([code,n,p,wh,on])=>{
     const to=MAP[code]||MAP[n]||'';
@@ -242,7 +251,7 @@ function compute(){
    원가 매칭 필요로 뜨던 사각어묵·부산 어묵·돈두 슬라이스·단새우 500g 은 이름이 틀린 게 아니라 masterc 상품리스트에서 품절로 빠진 것이었다. */
 function stockOf(n){
   if(!STK) return '';
-  const k=key(n);
+  const k=stkKey(n);
   if(STK.list[k]) return (STK.list[k].zero||STK.z.has(k))?'zero':'ok';
   if(STK.day[k]){ const d=STK.day[k]; return (!d.hold&&d.on&&(+d.remain>0||STK.d[k]>0))?'ok':'zero'; }
   if(STK.z.has(k)) return 'zero';
@@ -251,7 +260,7 @@ function stockOf(n){
 /* ↩️ 판매중지를 다시 열어도 되나 — 재고가 «있다» 로는 모자란다 (2026-12-18 홍팀장 「병천순대가 왜 풀어도 된다고 하냐」 — 총 9개·잔여 2개였다).
    기준 = 수량 웹 하루 총수량 30개 이하면 안 연다(규칙상세\식봄점검.md 4번). 이 화면엔 총수량이 안 오고 잔여만 오므로 «잔여 30개 초과» 일 때만 권한다(그러면 총수량도 30 초과). 잔여를 모르면 권하지 않는다. */
 const BACK_OVER=30;
-function remainOf(n){ const k=key(n), p=STK&&(STK.list[k]||STK.day[k]); const a=p&&p.remain!=null&&p.remain!==''?Number(p.remain):NaN, b=STK?Number(STK.d[k]):NaN; const v=Math.max(isFinite(a)?a:-1,isFinite(b)?b:-1); return v; }
+function remainOf(n){ const k=stkKey(n), p=STK&&(STK.list[k]||STK.day[k]); const a=p&&p.remain!=null&&p.remain!==''?Number(p.remain):NaN, b=STK?Number(STK.d[k]):NaN; const v=Math.max(isFinite(a)?a:-1,isFinite(b)?b:-1); return v; }
 function canReopen(n){ return stockOf(n)==='ok'&&remainOf(n)>BACK_OVER; }
 function listWhen(){ const t=LIST&&(LIST.stamp||LIST.at); return t?new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'; }
 function soldPanel(){
@@ -305,7 +314,7 @@ function all(){ compute(); chips(); render(); soldPanel(); if(typeof BULK!=="und
 
 function useMc(mc){
   MCAT=mc.at||0; MC={}; MCROWS=mc.rows||[];
-  MCROWS.forEach(r=>{ const c=Number(r.cost)||0; if(r.n&&c>0) MC[key(r.n)]={n:r.n,cost:c}; });
+  MCROWS.forEach(r=>{ const c=costReal(r); if(r.n&&c>0) MC[key(r.n)]={n:r.n,cost:c}; });
 }
 async function boot(){
   try{
@@ -388,7 +397,7 @@ let BULK=null;   // {name, zip, sheetPath, xml, rows:[{r, no, code, n, list, tie
 /* 12% 걸리는 값 → 십의 자리 반올림(100원 단위). 반올림으로 12% 밑이 되면 100원씩 올려 12%를 넘긴다
    (2026-11-03 홍팀장 「12% 넘기게」 — 소숫게·호래기·세꼬시가 반올림만으론 11.8%였다). */
 /* 🔼 100원 단위는 항상 올림 (2026-11-08 홍팀장 「항상 단가는 100단위로 올려서 끊어라, 199원이면 200원으로」) — 예전엔 반올림이었다 */
-function newPrice(c){ let p=Math.ceil(c/(1-FEE-MIN_RATE)/100)*100; while((p*(1-FEE)-c)/p<MIN_RATE) p+=100; return p; }
+function newPrice(c,min){ min=min||MIN_RATE; let p=Math.ceil(c/(1-FEE-min)/100)*100; while((p*(1-FEE)-c)/p<min) p+=100; return p; }
 function costOf(code,n){ const to=MAP[code]||MAP[n]||''; const h=MC[key(to||n)]; return h?h.cost:null; }
 function cellTxt(xml,ref){
   const m=xml.match(new RegExp('<c r="'+ref+'"[^>]*?(?:/>|>([\\s\\S]*?)</c>)'));
@@ -433,10 +442,10 @@ function bulkPlan(){
     x.c=costOf(x.code,x.n); x.np=null; x.nl=null; x.why='';
     if(x.c==null){ x.why='원가 매칭 필요'; return; }
     x.rate=x.sell?(x.sell*(1-FEE)-x.c)/x.sell:0;
-    if(x.rate>=MIN_RATE){ x.why='OK'; return; }
+    if(x.rate>=rateMin(x.n)){ x.why='OK'; return; }
     if(x.tier){ x.why='수량별 판매가 — 식봄에서 직접'; return; }
     if(x.wt){ x.why='중량단가 상품 — 식봄에서 직접'; return; }
-    x.np=newPrice(x.c); x.nl=Math.max(x.list,x.np); x.why='올림';
+    x.np=newPrice(x.c,rateMin(x.n)); x.nl=Math.max(x.list,x.np); x.why='올림';
     x.nrate=(x.np*(1-FEE)-x.c)/x.np;
   });
 }
@@ -759,7 +768,7 @@ const CAT_RULES=[
 function catOk(p){ const [a,b,c]=p.split('|'); return !!(CATS[a]&&CATS[a][b]&&CATS[a][b].indexOf(c)>=0); }
 function catGuess(n){ for(const [re,p] of CAT_RULES){ if(re.test(n)&&catOk(p)) return catBeef(n,catOrigin(n,p)); } return ''; }
 /* 🌏 돼지·닭은 카테고리가 국내산/수입산으로 나뉜다 → 스펙의 원산지가 외국이면 수입산 칸으로 (2026-12-16: 스페인 삼겹살·덴마크 닭날개가 국내산으로 들어가고 있었다) */
-function specOf(n){ return (STK&&STK.spec[key(n)])||''; }
+function specOf(n){ return (STK&&STK.spec[stkKey(n)])||''; }
 const ABROAD=/호주|미국|뉴질랜드|캐나다|스페인|오스트리아|덴마크|독일|네덜란드|프랑스|벨기에|폴란드|헝가리|칠레|멕시코|브라질|태국|중국|수입/;
 const HOME=/국내산|한우|한돈|(^|[^가-힣])국산/;   // «미국산·중국산» 에도 «국산» 이 들어 있다
 function isAbroad(n){
@@ -841,12 +850,13 @@ const NB={wh:'',rows:[],pick:{},cat:{},wt:{},guess:new Set()};
 /* 📉 잔여 30개 미만은 처음부터 체크를 풀어 둔다 (2026-12-18 홍팀장 「자숙 참문어 수량이 없는 거 같은데 왜 리스트에 있냐 — 이상 되면 체크돼서 다시 올릴 수 있게」).
    저장해 두지 않고 그릴 때마다 지금 잔여로 정한다 → 30개 이상이 되면 저절로 체크된다. 손으로 바꾼 것(NB.pick)이 먼저다. 잔여를 모르는 상품(-1)은 안 푼다. */
 const NB_MIN=30;
-function nbRemain(n){ const p=STK&&STK.list[key(n)]; const v=p&&p.remain!=null?Number(p.remain):-1; return v>=0?v:-1; }
+function nbRemain(n){ const p=STK&&STK.list[stkKey(n)]; const v=p&&p.remain!=null?Number(p.remain):-1; return v>=0?v:-1; }
 function nbLow(n){ const v=nbRemain(n); return v>=0&&v<NB_MIN; }
 function nbSkipped(wh,n){ const k=key(n); return (NB_SKIP[wh]||[]).some(x=>key(x)===k); }
 function nbOn(n){ const k=key(n); return k in NB.pick?NB.pick[k]:!(nbLow(n)||nbSkipped(NB.wh,n)); }
 /* ☐ 처음부터 체크를 풀어 두는 상품 — 2026-12-16 홍팀장 「경기창고 쯔란은 빼자, 강정소스도 빼고」. 넣고 싶으면 체크만 다시 하면 된다. */
-const NB_SKIP={'경기':['맛상 쯔란 1팩','맛상 문방구 강정소스 1팩'],
+const NB_SKIP={'홍어':['흑산도 전통 홍어 500g'],   // 단계 4개로 올린다(FAMS)
+  '경기':['맛상 쯔란 1팩','맛상 문방구 강정소스 1팩'],
   /* 2026-12-16 홍팀장 「5개 빼기」 — 앞 4개는 하루 총수량 30개 이하(대량 주문 출고 불가), 보자기는 포장용 */
   '군산':['초벌 돼지막창 300g','찐 정품 국내산 피데기 1150g급','찐 정품 국내산 피데기 1450g급','맛있게 구운 양태채 300g','황금보자기']};
 function nbRegistered(){ const s=new Set(); (LIST&&LIST.rows||[]).forEach(r=>{ s.add(key(r[1])); }); Object.values(MAP).forEach(v=>{ if(v) s.add(key(v)); }); return s; }
@@ -866,12 +876,12 @@ function nbRender(){
   const reg=nbRegistered(), skip={reg:[],zero:[],cost:[]};
   NB.rows=[];
   MCROWS.filter(r=>String(r.wh||'').trim()===NB.wh).forEach(r=>{
-    const k=key(r.n), c=Number(r.cost)||0, s=stockOf(r.n);
+    const k=key(r.n), c=costReal(r), s=stockOf(r.n), fam=famOf(r.n);
     if(reg.has(k)) return skip.reg.push(r.n);
     if(s==='zero') return skip.zero.push(r.n);
     if(!(c>0)) return skip.cost.push(r.n);
-    const p=newPrice(c);
-    NB.rows.push({n:r.n,srl:+r.srl||0,c,p,rate:(p*(1-FEE)-c)/p,tax:/과세/.test(String(r.tax||''))?'y':'n',size:specSize(r.n),wt:(k in NB.wt)?NB.wt[k]:weightOf(r.n),org:originOf(r.n),cat:(k in NB.cat)?NB.cat[k]:catGuess(r.n)});
+    const p=newPrice(c,rateMin(r.n));
+    NB.rows.push({n:r.n,srl:+r.srl||0,c,p,rate:(p*(1-FEE)-c)/p,tax:/과세/.test(String(r.tax||''))?'y':'n',code:famCode(r.n),size:fam?fam.size:specSize(r.n),wt:(k in NB.wt)?NB.wt[k]:fam?fam.wt:weightOf(r.n),org:originOf(r.n),cat:(k in NB.cat)?NB.cat[k]:catGuess(r.n)});
   });
   NB.rows.sort((a,b)=>a.n.localeCompare(b.n,'ko'));
   $('nb-ship').value=SHIP[NB.wh]||'';
@@ -986,7 +996,7 @@ $('nb-out').addEventListener('click',async()=>{
       let v={};
       if(x){ const [c1,c2,c3]=x.cat.split('|');
         // A 상품코드 — 양식 안내: 「이미지 대량 등록 시 필수, ERP 코드가 없으면 중복 안 되는 임의 코드」 → masterc 글번호로
-        v={A:x.srl?('MASTER_'+x.srl):'',B:c1,C:c2,D:c3,E:x.n,F:x.size,G:'1팩',H:x.wt,K:x.org,L:ship,M:'y',N:x.c,O:x.p,P:'n',Q:x.p,R:'n',S:'n',U:'n',W:'n',Y:1,Z:x.tax,AA:999,AD:'n'}; }
+        v={A:x.code||(x.srl?('MASTER_'+x.srl):''),B:c1,C:c2,D:c3,E:x.n,F:x.size,G:'1팩',H:x.wt,K:x.org,L:ship,M:'y',N:x.c,O:x.p,P:'n',Q:x.p,R:'n',S:'n',U:'n',W:'n',Y:1,Z:x.tax,AA:999,AD:'n'}; }
       const re=new RegExp('<row r="'+r+'"[^>]*>[\\s\\S]*?</row>|<row r="'+r+'"[^>]*/>');
       if(!re.test(xml)) throw new Error(r+'행을 못 찾았습니다.');
       xml=xml.replace(re,rowXml(r,v));
