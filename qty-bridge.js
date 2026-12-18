@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-17g';
+  var QTYB_VER = '2026-12-18a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4400,6 +4400,24 @@
     });
     return out;
   }
+  /* ✂️ 2026-12-18 홍팀장 «활 홍가리비 만큼은 업체들도 소분 확인하고 넣는 거 같으니 소분 안 한다로 넘기고 발주 넣자» —
+     발주 웹 확인창 «[소분 표기가 없습니다] 2행: 활 홍가리비 1kg 은(는) 소분 표기가 없으면 대분(대봉)으로 …» 에 «예»(대봉).
+     걸린 줄이 전부 활 홍가리비일 때만. 다른 소분 상품(횟감 단새우 등)이 섞였거나, 상품 칸엔 없는데 배송메시지 같은 다른 칸에 «소분» 을 적어 왔으면 예전처럼 멈춘다. */
+  function afSobunOk(m, tsv) {
+    var ls = String(m).split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (ls[0] !== '[소분 표기가 없습니다]') return false;
+    var hit = 0;
+    var ok = ls.slice(1).every(function (x) {
+      if (/^계속 진행할까요\?$/.test(x)) return true;
+      if (/^\d+행:\s*활 홍가리비(\s+\S+)?\s*은\(는\)\s*소분 표기가 없으면/.test(x)) { hit++; return true; }
+      return false;
+    });
+    if (!ok || !hit) return false;
+    return !String(tsv).split('\n').some(function (l) {
+      var p = String(l.split('\t')[5] || '');
+      return /활\s*홍가리비/.test(p) && !/소분/.test(p) && /소분/.test(l);
+    });
+  }
   function afWk(tsv, mode, gate, overOk) {
     var fr = document.getElementById('qtyb-af-wk');
     if (fr) fr.remove();
@@ -4419,6 +4437,7 @@
       if (/login|로그인/i.test(w.location.href) && !$w('gin')) throw new Error('발주 웹 로그인이 풀렸습니다');
       dlg = afDialogs(w, function (m) {                    // 나눠 등록만 «예», 나머지는 멈춤
         if (/대표유통사별로 나뉘어 등록됩니다/.test(m)) return true;
+        if (afSobunOk(m, tsv)) { afSay('✂️ 활 홍가리비 소분 표기 없음 → 소분 안 함(대봉)으로 진행'); return true; }
         /* ⚖️ 12-08 잡은 수량보다 많이 — 전부 «그대로 넘겨도 되는 상품»(넉넉·수량 웹에 없음)일 때만 «예». 아니면 «아니오» 하고 목록을 들고 나가 더 잡거나 재고 없음으로 */
         if (/수량웹에서 잡은 수량보다 많이 넣는 발주가 있습니다/.test(m)) {
           var ov = afOverParse(m);
