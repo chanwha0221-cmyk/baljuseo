@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-18b';
+  var QTYB_VER = '2026-12-18c';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -788,20 +788,11 @@
   }
 
   /* ── 예외 상품 — 한 줄에서 여럿을 컨트롤한다 (홍팀장 2026-09-28) ──────
-     ① 연어 : 「연안 몸뱃살연어 1kg」 한 줄이 연어 전체를 쥔다. 생연어 1kg·500g·300g,
-              몸뱃살연어 500g 은 수량 웹에 이름은 있어도 총수량 0·잔여 「넉넉」 — 관리를 안 한다.
-              → 무게를 다 더해 kg 으로 올려서 몸뱃살연어 1kg 에서 잡는다 (2.8kg → 3개).
-              🔴 올림은 «오늘 전체 무게» 로 한 번만 한다. 줄마다 올리면 0.5+0.4 가 2개가 된다.
-              🔴 연어 스테이크 200g · 연어머리 1팩 · 연어배꼽살 1팩 은 «자기 총수량이 있다» → 손대지 않는다.
-              🔴 **「항공직송 생연어」(군연 창고) 도 자기 총수량이 있다 → 뺀다** (2026-10-20 홍팀장 「기존거랑 다른건데
-                 왜 이것도 기존 연어 수량으로 잡아, 애는 수량 따로 있잖아」). 인천 연안 연어와 공급선·창고가 다르다.
-                 수량 웹에 300g·500g·1kg 각각 자기 줄(총 50 등)이 서 있어서 접으면 엉뚱한 줄에서 잡힌다.
+     ① 연어 : 2026-12-18 부터 아래 FAM(중량 바꿔 잡기)이 맡는다 — 연안도 중량마다 총수량이 따로 생겼다.
      ② 홍어 : 삭힘정도만 다른 「흑산도 전통 홍어 500g(고수/중수/초고수/초수)」 는 총수량이 0이고,
               실제 수량은 「흑산도 전통 홍어 500g」 한 줄이 쥔다. 개수 그대로 합친다(무게 아님).
               🔴 「흑산도 전통 홍어 600g」·「연안 대청홍어」 는 다른 상품이다. */
   var ALIAS = [
-    { name: '연어', to: '연안 몸뱃살연어 1kg', weight: true,
-      hit: function (s) { return /(생연어|몸뱃살연어)/.test(s) && !/항공직송/.test(s); } },
     { name: '홍어', to: '흑산도 전통 홍어 500g', weight: false,
       hit: function (s) { return /^흑산도\s*전통\s*홍어\s*500\s*g\s*[(（]/i.test(s); } }
   ];
@@ -840,6 +831,109 @@
     return notes;
   }
 
+  /* ── 🐟 연어 중량 바꿔 잡기 (2026-12-18 홍팀장 「500g 없어도 1kg 재고 있으면 잡고 올리기로 하지 않았냐 …
+       항공직송 연안 두개 다 다른 중량 잡고 올리는걸로」) ─────────────────────────
+     수량 웹이 중량마다 총수량을 따로 세운다(12-18 실측: 항공직송 500g 잔여 0·1kg 잔여 137, 연안 500g 0·1kg 69).
+     → 자기 중량을 먼저 쓰고, 모자란 만큼만 같은 묶음의 다른 중량을 큰 것부터 잡는다(500g 3개 → 1kg 2개, 올림).
+     · 항공직송 생연어 / 항공직송 뱃살 생연어 는 서로 안 섞는다. 필렛·스테이크·머리는 묶음 밖.
+     · 연안은 예전(09-28)처럼 생연어·몸뱃살연어가 한 묶음 — 같은 부위부터 쓴다. pool = 총수량 없는 «넉넉·예외» 줄은
+       «충분» 이 아니라 자기 수량이 없는 것이라, 못 채운 몫을 이 줄(중량 통합재고)에서 찾는다.
+     🔴 계산은 famSpread 하나 — 대조(famPlan)·재고 없음 올리기·등록 직전 확인(afHoldPick)·수량 점검·카탈로그 재고가 다 이걸 쓴다. */
+  var FAM = [
+    { name: '항공직송 생연어', re: /^항공직송(생연어)[\d.]+(?:KG|G)$/ },
+    { name: '항공직송 뱃살 생연어', re: /^항공직송(뱃살생연어)[\d.]+(?:KG|G)$/ },
+    { name: '연안 연어', re: /^(?:이벤트)?연안(생연어|몸뱃살연어)(?:[\d.]+(?:KG|G))?$/, pool: '연안 몸뱃살연어 1kg' }
+  ];
+  var FAM_USED = {};                 // 이번 대조에서 묶음 줄마다 «이미 나간 몫»(다른 중량으로 대신 잡은 것까지) — judge 가 먼저 본다
+  function famOf(k) { for (var i = 0; i < FAM.length; i++) if (FAM[i].re.test(k)) return FAM[i]; return null; }
+  function famName(row) { return dropTail(String(row.name || '').replace(/\s*⚖.*$/, '')).trim(); }
+  function famHeld(r) { return (r.stuck || (r.closed && r.left < 0)) ? 0 : (r.mine || 0); }           // 지금 잡아 둔 것
+  function famLate(r) { var ml = minsLeft(dlHour(r.dlRaw)); return kstNow() < 16 && ml != null && ml < 0; }
+  function famAll(r) { return famHeld(r) + ((r.locked || r.closed || !r.co || famLate(r)) ? 0 : Math.max(0, r.left)); }   // + 더 잡을 수 있는 것
+  /* dem {상품키: 개수} 를 묶음 안에서 나눠 담는다. cap(row) = 그 줄이 감당할 개수.
+     t = 줄마다 맡은 개수(못 채운 몫은 자기 줄에 남는다) · res = 묶음별 못 채운 kg · bor = [{k, n, by}] 대신 잡는 내역 */
+  function famSpread(dem, cap, idx) {
+    var out = { t: {}, res: {}, bor: [] };
+    FAM.forEach(function (f) {
+      var ks = Object.keys(idx).filter(function (k) { return f.re.test(k); });
+      Object.keys(dem).forEach(function (k) { if (f.pool && ks.indexOf(k) < 0 && f.re.test(k)) ks.push(k); });
+      out.res[f.name] = 0;
+      if (!ks.some(function (k) { return dem[k] > 0; })) return;
+      var room = {}, kind = {}, spare = 0;
+      ks.forEach(function (k) {
+        var r = idx[k], c = !r ? 0 : r.free ? (f.pool ? 0 : Infinity) : Math.max(0, cap(r));
+        var own = Math.min(dem[k] || 0, c);
+        out.t[k] = own; room[k] = c - own; kind[k] = k.match(f.re)[1];
+      });
+      var big = function (a, b) { return kgOf(b) - kgOf(a); };
+      ks.slice().sort(big).forEach(function (k) {
+        var over = (dem[k] || 0) - out.t[k], w = kgOf(k);
+        if (over <= 0) return;
+        var donors = ks.filter(function (d) { return d !== k && idx[d] && room[d] > 0 && !/^이벤트/.test(d); }).sort(function (a, b) {
+          return ((kind[b] === kind[k]) - (kind[a] === kind[k])) || big(a, b);
+        });
+        /* 주문 한 개를 통째로 채울 수 있는 만큼만 빌린다 — 반쪽만 잡아 두고 못 나가는 일이 없게 */
+        for (var q = over; q > 0; q--) {
+          var left = q * w - spare, by = {};
+          donors.forEach(function (d) {
+            if (left <= 1e-9) return;
+            var n = Math.min(room[d], Math.ceil(left / kgOf(d) - 1e-9));
+            by[d] = n; left -= n * kgOf(d);
+          });
+          if (left > 1e-9) continue;
+          Object.keys(by).forEach(function (d) { out.t[d] += by[d]; room[d] -= by[d]; });
+          spare = Math.max(0, -left);
+          out.bor.push({ k: k, n: q, by: by });
+          over -= q;
+          break;
+        }
+        if (over <= 0) return;
+        out.res[f.name] += over * w;
+        var pk = f.pool && nk(f.pool);
+        if (pk && k !== pk && idx[pk] && (!idx[k] || idx[k].free)) out.t[pk] += Math.ceil(over * w - 1e-9);
+        else out.t[k] += over;
+      });
+    });
+    return out;
+  }
+  /* 대조 직전 — 필요수량(map)을 실제로 잡을 줄로 바꿔 놓는다. 이미 나간 것(done)도 같은 자로 나눈다. */
+  function famPlan(map) {
+    FAM_USED = {};
+    var notes = [], done = {}, tot = {};
+    var need = Object.keys(map).filter(function (k) { var f = famOf(k); return f && (f.pool || IDX[k]); });
+    if (!need.length) return notes;
+    var on = {}; need.forEach(function (k) { on[famOf(k).name] = 1; });
+    var ks = {};
+    [IDX, DONE_MAP, map].forEach(function (o) { Object.keys(o).forEach(function (k) { var f = famOf(k); if (f && on[f.name] && (f.pool || IDX[k])) ks[k] = 1; }); });
+    Object.keys(ks).forEach(function (k) {
+      var fx = outFix(k);
+      done[k] = fx != null ? fx : DONE_MAP[k] != null ? DONE_MAP[k] : (DONE_OK ? 0 : ((OURS[k] && OURS[k].used) || 0));
+      tot[k] = done[k] + (map[k] || 0);
+    });
+    var D = famSpread(done, famHeld, IDX).t, A = famSpread(tot, famAll, IDX), T = A.t;
+    Object.keys(ks).forEach(function (k) {
+      var n = Math.max(0, (T[k] || 0) - (D[k] || 0)), had = map[k] != null;
+      FAM_USED[k] = D[k] || 0;
+      if (!IDX[k] || (!had && !n)) { delete map[k]; delete map['#raw:' + k]; return; }
+      map[k] = n;
+      if (!had) map['#raw:' + k] = famName(IDX[k]);
+    });
+    A.bor.forEach(function (b) {
+      notes.push('⚖️ <b>' + esc(IDX[b.k] ? famName(IDX[b.k]) : b.k) + ' ' + b.n + '개</b>는 자기 중량이 모자라 다른 중량으로 잡습니다 → '
+        + Object.keys(b.by).map(function (d) { return esc(famName(IDX[d])) + ' ' + b.by[d] + '개'; }).join(' · ') + ' (오늘 나간 것 포함)');
+    });
+    return notes;
+  }
+  /* used(이미 쓴 것) 위에 want 를 얹어 몇 개까지 나갈 수 있나 — 얹은 만큼 used 에 더해 다음 상품이 또 세지 않게 한다 */
+  function famTake(used, k, want, cap, idx, each) {
+    var f = famOf(k), r0 = famSpread(used, cap, idx).res[f.name], q = want;
+    function fits(n) { var d = {}; Object.keys(used).forEach(function (x) { d[x] = used[x]; }); d[k] = (d[k] || 0) + n; return famSpread(d, cap, idx).res[f.name] <= r0 + 1e-9; }
+    while (q > 0 && !fits(q)) q--;
+    if (each && each.length && q < want) { var rem = q, fit = 0; each.forEach(function (n) { if (n <= rem) { rem -= n; fit += n; } }); q = fit; }
+    if (q > 0) used[k] = (used[k] || 0) + q;
+    return q;
+  }
+
   /* ── 판정 ───────────────────────────────────────────────────────── */
   function judge(row, need) {
     var mine = row.mine || 0;
@@ -855,7 +949,8 @@
     var mineUsed = (DONE_MAP[row.key] != null)
       ? DONE_MAP[row.key]
       : (DONE_OK ? 0 : ((OURS[row.key] && OURS[row.key].used) || 0));
-    if (outFix(row.key) != null) mineUsed = outFix(row.key);   // ✏️ 나감 손보정(수량 점검에서 저장)이 있으면 그 값
+    if (FAM_USED[row.key] != null) mineUsed = FAM_USED[row.key];   // 🐟 연어 묶음 — 다른 중량으로 나간 몫까지 센 값
+    else if (outFix(row.key) != null) mineUsed = outFix(row.key);   // ✏️ 나감 손보정(수량 점검에서 저장)이 있으면 그 값
     var ghost = row.stuck || (row.closed && row.left < 0);
     var avail = ghost ? 0 : Math.max(0, mine - mineUsed);
     var short = need - avail;
@@ -1897,6 +1992,13 @@
              · 못 올리는 몫은 걸어 둔 대기+증량(답 기다림)으로 덮였는지 본다.
                10시가 지난 「품절 안 풀림」 은 대기가 아니라 증량요청이 걸려 있어야 한다. */
           var nowH = kstNow();
+          /* 🐟 연어 묶음 — 당일·날짜 시트에 나간 것을 먼저 담고, 남는 중량으로 몇 개까지 올릴 수 있는지 센다 */
+          var famBase = {}, famUsed = {};
+          [IDX || {}, dg ? dg.map : {}, dn ? dn.map : {}].forEach(function (o2) { Object.keys(o2).forEach(function (k) {
+            var f = famOf(k); if (!f || !(f.pool || (IDX && IDX[k]))) return;
+            famBase[k] = sheetOk ? sheetUsed(k) : ((OURS[k] && OURS[k].used) || 0);
+          }); });
+          Object.keys(famBase).forEach(function (k) { famUsed[k] = famBase[k]; });
           var rows = keys.map(function (k) {
             var want = no.map[k].qty;
             var idx = IDX && IDX[k], o = OURS[k];
@@ -1907,11 +2009,19 @@
             var cut = idx ? dlHour(idx.dlRaw) : null;
             var late = nowH < 16 && cut != null && nowH >= cut;
             var can = (ghost || late) ? 0 : Math.min(want, spare + left);
+            var fam = (IDX && famOf(k) && (famOf(k).pool || idx)) ? famOf(k) : null;
+            if (fam) {
+              var famT0 = idx ? (famSpread(famUsed, famHeld, IDX).t[k] || 0) : 0;
+              spare = idx ? Math.max(0, famHeld(idx) - famT0) : 0;
+              free = !!(idx && idx.free && !fam.pool);
+              left = free ? want : ((idx && !idx.locked && !idx.free) ? Math.max(0, idx.left) : 0);
+            }
             /* 📦 주문은 쪼갤 수 없다 (2026-10-06 홍팀장 멍게 : 「1개 부족하니까 x3 짜리 하나를 빼야지, 안 빼면 1개가 넘치는 거잖아」).
                   시트 back 은 위에서부터 «남은 수 안에 드는 줄» 만 올린다 — 올릴 수를 같은 셈(줄 단위)으로 맞춘다.
                   예전엔 낱개로 세서, 못 올라가는 줄 몫까지 창고 잔여를 잡았다. each = 웹앱 tally 의 주문별 개수. */
             var each = no.map[k].each;
-            if (each && each.length && can > 0 && can < want) {
+            if (fam) can = late ? 0 : famTake(famUsed, k, want, famAll, IDX, each);
+            else if (each && each.length && can > 0 && can < want) {
               var rem = can, fit = 0;
               each.forEach(function (q) { if (q <= rem) { rem -= q; fit += q; } });
               can = fit;
@@ -1926,7 +2036,7 @@
             var soon = cut != null && !late && (cut - nowH) <= 1;
             var refused = !!(m && m.no && !m.pend);
             if (late) chk = '⏰ 마감(' + cut + '시) 지남 — 오늘 못 나감';
-            else if (gap <= 0) chk = '올리면 끝';
+            else if (gap <= 0) chk = '올리면 끝' + (fam && can > spare + (+left || 0) ? ' · ⚖️ 다른 중량으로 잡음' : '');
             else if (!idx) { chk = '수량 웹에서 못 찾음 — 이름 확인'; bad = true; }
             /* 🔴 잔여가 남은 줄은 수량 웹이 증량요청을 거절한다(「잔여가 남아 있으면 증량요청을 못 건다」 — 급냉 갑오징어
                   총 50·잔여 50·품절 안 풀림). 그런 줄은 대기만 걸 수 있다 → 아래 대기 판정으로 보낸다. */
@@ -1967,7 +2077,7 @@
             return { key: k, name: no.map[k].name, wh: idx ? idx.wh : (o ? o.wh : ''),
                      want: want, spare: spare, left: free ? '넉넉' : left, ghost: ghost, free: free,
                      cut: idx ? (idx.dlRaw || '') : '', late: late, chk: chk, bad: bad, can: can,
-                     act: act, idx: idx, wq: wq, mq: mq };
+                     act: act, idx: idx, wq: wq, mq: mq, fam: fam ? fam.name : '' };
           }).sort(function (a, c) { return (c.can - a.can) || ((c.bad ? 1 : 0) - (a.bad ? 1 : 0)); });
           var ok = rows.filter(function (r) { return r.can > 0; });
           var bads = rows.filter(function (r) { return r.bad; });
@@ -2052,7 +2162,7 @@
                   잔여 몫을 잡지 않고 당일로만 올려서, 잡지 않은 수량이 그대로 나갔다. */
             /* 🟢 넉넉은 잡지 않고 그대로 올린다 (2026-10-30 홍팀장 녹돈 삼겹살·목살) — 잔여 칸이 숫자가 아니라
                   freshRow 가 0 으로 읽어 «잔여 없음, 못 잡음» → 한 개도 안 올라갔다(10-12 «잡은 만큼만» 부터). */
-            var grab = ok.filter(function (r) { return r.idx && !r.free && r.can > r.spare; });
+            var grab = ok.filter(function (r) { return r.idx && !r.free && !r.fam && r.can > r.spare; });
             var grabLog = [];
             /* 🔴 잡은 만큼만 올린다 (2026-10-12 홍팀장) — 예전엔 잡기가 «잔여 없음»·«실패» 여도 처음 계산한 수(can)를 그대로 올려
                   잡지 않은 수량이 당일로 나갔다. → 실제로 잡힌 수(잡기 뒤 다시 읽은 우리 잡음 − 잡기 전)를 세고,
@@ -2074,9 +2184,39 @@
                 }).catch(function (e) { grabLog.push(r.name + ' 잡기 실패 — ' + (e.message || e) + ' (그만큼 안 올림)'); });
               });
             }, Promise.resolve());
+            /* 🐟 연어 묶음 — 올릴 몫까지 담은 배분대로 줄마다 모자란 만큼 잡고, 다시 읽은 «실제로 잡힌 것» 안에서만 올린다 */
+            var famRows = ok.filter(function (r) { return r.fam; }), famCan = {};
+            if (famRows.length) grabP = grabP.then(function () {
+              var want = {}, live = {}, on = {};
+              Object.keys(famBase).forEach(function (k) { want[k] = famBase[k]; });
+              famRows.forEach(function (r) { want[r.key] = (want[r.key] || 0) + r.can; on[r.fam] = 1; });
+              var t = famSpread(want, famAll, IDX).t;
+              Object.keys(IDX).forEach(function (k) { if (famOf(k)) { live[k] = {}; Object.keys(IDX[k]).forEach(function (p) { live[k][p] = IDX[k][p]; }); } });
+              return Object.keys(t).filter(function (k) { return IDX[k] && on[famOf(k).name] && !IDX[k].free && t[k] > 0; }).reduce(function (pr, k) {
+                return pr.then(function () {
+                  var row = IDX[k], nm = famName(row);
+                  return freshRow(row).then(function (f) {
+                    live[k].mine = f.mine;
+                    var goal = Math.min(t[k], f.mine + ((row.locked || row.closed || !row.co) ? 0 : f.left));
+                    if (goal <= f.mine) return;
+                    return qpost({ do: 'set', tab: whTab(row), nkey: row.key, co: row.co, val: goal, name: row.name, how: 'pop' })
+                      .then(function () { return freshRow(row); })
+                      .then(function (g) { live[k].mine = g.mine; grabLog.push(nm + ' 잡기 ' + f.mine + '→' + g.mine); });
+                  }).catch(function (e) { live[k].mine = 0; grabLog.push(nm + ' 잡기 실패 — ' + (e.message || e) + ' (그만큼 안 올림)'); });
+                });
+              }, Promise.resolve()).then(function () {
+                var u = {}; Object.keys(famBase).forEach(function (k) { u[k] = famBase[k]; });
+                famRows.forEach(function (r) { famCan[r.key] = famTake(u, r.key, r.can, famHeld, live, no.map[r.key] && no.map[r.key].each); });
+              });
+            });
             grabP.then(function () {
               var trimmed = [];
               list = ok.map(function (r) {
+                if (r.fam) {
+                  var fq = famCan[r.key] || 0;
+                  if (fq < r.can) { trimmed.push(r.name + ' ' + r.can + '→' + fq); if (deny.indexOf(r.name) < 0) deny.push(r.name); }
+                  return { name: r.name, qty: fq };
+                }
                 if (!(r.key in gotAdd)) return { name: r.name, qty: r.can };          // 잡을 몫이 없던 상품(여유로만 올림)
                 var cap = r.spare + gotAdd[r.key], q = Math.min(r.can, cap);
                 var each = (no.map[r.key] && no.map[r.key].each) || null;
@@ -2992,6 +3132,16 @@
        시트 「🌐 수량 웹 정리」 의 [📋 오늘 나간 수량 복사] 를 이 칸에 붙여넣으면 그걸로 센다. */
     var doneParsed = parseNeed((el('qtyb-done') || { value: SHEET_DONE }).value || SHEET_DONE);
     foldAlias(doneParsed.map);
+    /* 🐟 연어 — 다른 중량으로 대신 잡아 나간 몫을 그 줄의 «나감» 으로 옮겨 센다(안 그러면 500g 은 초과, 1kg 은 안 쓴 것으로 뜬다) */
+    if (IDX) (function () {
+      var d = {};
+      Object.keys(IDX).concat(Object.keys(doneParsed.map)).forEach(function (k) {
+        var f = famOf(k); if (!f || !(f.pool || IDX[k])) return;
+        var fx = outFix(k); d[k] = fx != null ? fx : (doneParsed.map[k] || 0);
+      });
+      var t = famSpread(d, famHeld, IDX).t;
+      Object.keys(d).forEach(function (k) { if (t[k]) { doneParsed.map[k] = t[k]; if (!doneParsed.map['#raw:' + k]) doneParsed.map['#raw:' + k] = IDX[k] ? famName(IDX[k]) : k; } else { delete doneParsed.map[k]; delete doneParsed.map['#raw:' + k]; } });
+    })();
     var hasDone = Object.keys(doneParsed.map).some(function (k) { return k.indexOf('#raw:') !== 0; });
     var sheetBased = DONE_OK || hasDone;        // 시트를 읽었으면(0줄이어도) 시트가 정본
 
@@ -3001,7 +3151,7 @@
       var need = parsed.map[k];
       var out = doneParsed.map[k];              // 오늘 날짜 시트에서 실제로 나간 수량
       if (out == null && sheetBased) out = 0;   // 시트를 읽었는데 없으면 «안 나감» 이다 — 사용 칸으로 메우지 않는다
-      var fx = outFix(k), sheetOut = out;
+      var fx = famOf(k) ? null : outFix(k), sheetOut = out;   // 연어 묶음은 위에서 이미 손보정까지 나눠 담았다
       if (fx != null) out = fx;                 // ✏️ 손보정이 있으면 그 값이 나감
       return {
         fixed: fx != null, sheetOut: sheetOut,
@@ -3274,7 +3424,7 @@
        · 잔여 숫자 → 그 숫자
        · 넉넉 → 9999(충분) · 예외·빈칸 → 안 보냄(수량 미관리 — 막지도, 소량 딱지도 안 붙인다)
        · 홍어 삭힘정도 4종 → 「흑산도 전통 홍어 500g」 잔여 그대로
-       · 연어(생연어·몸뱃살연어) → 「연안 몸뱃살연어 1kg」 잔여(kg) ÷ 그 상품 무게 */
+       · 연어 → 자기 잔여 + 같은 묶음 다른 중량의 무게 ÷ 그 상품 무게(FAM) */
   var QTY_API = 'https://yzttmdrlujgstfjsbser.supabase.co/functions/v1/api';
   var QTY_KEY = 'qty-mupztjvw4lefx7hsorc6';
   var STOCK_LAST = 'qtybStockLast';        // 마지막으로 보낸 시각(ms) — 탭을 새로 띄워도 이어 센다
@@ -3378,6 +3528,23 @@
           var r = all[k];
           if (r.kind !== '상시' || !a.hit(r.name)) return;
           m[k] = a.weight ? Math.floor(base / kgOf(r.name)) : base;
+        });
+      });
+      /* 🐟 연어 — 자기 중량이 0 이어도 같은 묶음 다른 중량이 있으면 그 무게만큼 팔 수 있다. 「수량최신화 전」 은 모름 그대로. */
+      FAM.forEach(function (f) {
+        var ks = Object.keys(all).filter(function (k) { return f.re.test(k) && all[k].kind === '상시'; }), av = {}, dem = {};
+        if (!ks.length) return;
+        ks.forEach(function (k) { dem[k] = (used && used[k]) || 0; });
+        var t = famSpread(dem, famHeld, all).t;
+        ks.forEach(function (k) {
+          var r = all[k];
+          av[k] = r.free ? (f.pool ? 0 : Infinity) : (used ? Math.max(0, famHeld(r) - (t[k] || 0)) : 0) + ((r.locked || r.closed) ? 0 : Math.max(0, r.left));
+        });
+        ks.forEach(function (k) {
+          if (/수량최신화/.test(all[k].name)) return;
+          var kg = 0;
+          ks.forEach(function (d) { if (d !== k && !/^이벤트/.test(d)) kg += av[d] * kgOf(d); });
+          m[k] = Math.min(9999, av[k] + Math.floor(kg / kgOf(k) + 1e-9));
         });
       });
       STOCK_SKIP = skip;
@@ -3687,6 +3854,8 @@
         return;
       }
       var hits = [], miss = [];
+      notes = notes.concat(famPlan(parsed.map));         // 🐟 연어는 자기 중량이 모자라면 다른 중량으로
+      keys = Object.keys(parsed.map).filter(function (k) { return k.indexOf('#raw:') !== 0; });
       keys.forEach(function (k) {
         var row = IDX[k];
         if (!row) { miss.push(parsed.map['#raw:' + k] || k); return; }
@@ -3779,7 +3948,7 @@
     hits.forEach(function (x) { needBy[x.row.key] = (needBy[x.row.key] || 0) + (x.need || 0); });
     var idle = Object.keys(OURS).map(function (k) {
       var o = OURS[k];
-      var out = (DONE_MAP[k] != null ? DONE_MAP[k] : 0) + (needBy[k] || 0);
+      var out = (FAM_USED[k] != null ? FAM_USED[k] : DONE_MAP[k] != null ? DONE_MAP[k] : 0) + (needBy[k] || 0);
       var spent = Math.max(o.used, out);
       return { key: k, wh: o.wh, got: o.got, used: spent, left: o.got - spent,
                name: (IDX && IDX[k]) ? IDX[k].name : k };
@@ -4073,7 +4242,7 @@
       done.forEach(function (d) {
         var k = nk(d.name), row = IDX && IDX[k];
         if (!row || !row.co) return;
-        if (ALIAS.some(function (a) { return a.hit(d.name) || nk(a.to) === k; })) return;
+        if (famOf(k) || ALIAS.some(function (a) { return a.hit(d.name) || nk(a.to) === k; })) return;
         var target = (DONE_MAP[k] || 0) + ((dg.map[k] && dg.map[k].qty) || 0);
         todo.push({ name: d.name, row: row, target: target });
       });
@@ -4739,7 +4908,17 @@
     });
     return out;
   }
-  function afHoldPick(rows, done, look, fix) {
+  function afHoldPick(rows, done, look, fix, idx) {
+    idx = idx || IDX || {};
+    var famDem = function (m) {                               // 🐟 연어 묶음 몫만 — 나감 손보정까지 먹인 개수
+      var d = {};
+      Object.keys(idx).concat(Object.keys(m)).forEach(function (k) {
+        var f = k.indexOf('#raw:') === 0 ? null : famOf(k); if (!f || !(f.pool || idx[k])) return;
+        var fx = fix ? fix(k) : null;
+        d[k] = (m[k] || 0) + (fx == null ? 0 : fx - (base0[k] || 0));
+      });
+      return d;
+    };
     var fold = function (list) {                                // 연어·홍어는 대표 줄로 합친 개수
       var m = {};
       list.forEach(function (x) { var k = nk(x.n); m[k] = (m[k] || 0) + x.q; if (!m['#raw:' + k]) m['#raw:' + k] = x.n; });
@@ -4749,10 +4928,17 @@
     var base = Object.keys(done || {}).map(function (k) { return { n: done[k].name, q: done[k].qty }; });
     var base0 = fold(base), took = base.slice(), ok = [], bad = {};
     rows.forEach(function (r) {
-      var items = afHoldItems(r.k), all = fold(took.concat(items)), mineK = fold(items), fails = [];
+      var items = afHoldItems(r.k), all = fold(took.concat(items)), mineK = fold(items), fails = [], fb = null, fa = null, bor = false;
       Object.keys(mineK).forEach(function (k) {
         if (k.indexOf('#raw:') === 0) return;
-        var row = look(k), raw = mineK['#raw:' + k] || k;
+        var row = look(k), raw = mineK['#raw:' + k] || k, fam = famOf(k);
+        if (fam && (fam.pool || row)) {                          // 🐟 다른 중량으로 잡은 것까지 합쳐 모자라지 않으면 통과
+          if (!fa) { fa = famDem(all); fb = famSpread(famDem(fold(took)), famHeld, idx); }
+          var fs = famSpread(fa, famHeld, idx);
+          if (fs.res[fam.name] > (fb.res[fam.name] || 0) + 1e-9) fails.push({ k: k, raw: raw, q: mineK[k], row: row, why: '다른 중량까지 합쳐도 잡은 수량 부족' });
+          else if (fs.bor.some(function (b) { return b.k === k; })) bor = true;
+          return;
+        }
         if (row && /넉넉/.test(row.leftRaw || '')) return;       // 유일한 예외
         var fx = fix ? fix(k) : null;
         var out = all[k] + (fx == null ? 0 : fx - (base0[k] || 0));
@@ -4760,7 +4946,7 @@
         if (!row || out > got) fails.push({ k: k, raw: raw, q: mineK[k], row: row, why: row ? '잡은 ' + got + ' < 나갈 ' + out : '수량 웹에서 못 찾음' });
       });
       if (!items.length) fails.push({ k: '#none', raw: '(상품명 없는 줄)', q: 1, row: null, why: '상품명 없음' });
-      if (!fails.length) { ok.push(r); took = took.concat(items); return; }
+      if (!fails.length) { r.bor = bor; ok.push(r); took = took.concat(items); return; }
       fails.forEach(function (x) {
         var b = bad[x.k] = bad[x.k] || { raw: x.raw, need: 0, row: x.row || { name: x.raw, dlRaw: '' }, why: x.why, gate: 1 };
         b.need += x.q; b.why = x.why;
@@ -4818,6 +5004,7 @@
        F4 확인창에 뜬 상품마다: ① 넉넉 → 그대로 등록(12-16 부터 «수량 웹에 없는 상품» 은 안 넘긴다)
        ② 열려 있고 잔여가 있으면 모자란 만큼 더 잡기 ③ 못 잡은 몫은 그 상품 줄을 재고 없음으로 내리고 다음 판 «재고 없음 다시 보기»를 당겨
        (그 버튼이 대기·증량을 건다) → 당일을 다시 읽어 한 번 더 F3·F4. 두 번째에도 같은 경고면 그때 멈춘다. */
+    var NOBOR = false;                                                         // 🐟 발주 웹이 «다른 중량으로 잡은 줄» 을 막았다 → 그 줄만 당일에 남긴다
     function regRound(tryN, overOk, skipLate) {
       step = '당일 읽기';
       return sheetPost('autorows', [], null, 60000).then(function (j) { return regGo(j, tryN, overOk || {}, !!skipLate); });
@@ -4848,6 +5035,14 @@
       step = '잡은 수량 확인';
       return afHoldGate(rows, j.today).then(function (g) {
         GATED = g.bad;
+        if (NOBOR) {
+          g.rows.filter(function (r) { return r.bor; }).forEach(function (r) {
+            afHoldItems(r.k).filter(function (x) { return famOf(nk(x.n)); }).forEach(function (x) {
+              GATED.push({ raw: x.n, need: x.q, row: (IDX && IDX[nk(x.n)]) || { name: x.n, dlRaw: '' }, why: '다른 중량으로 잡아 뒀는데 발주 웹이 막음 — 손으로 등록', gate: 1 });
+            });
+          });
+          g.rows = g.rows.filter(function (r) { return !r.bor; });
+        }
         if (g.bad.length) afSay('🔒 안 잡혀서 등록 안 함: ' + g.bad.map(function (b) { return b.raw + ' ' + b.need + '개(' + b.why + ')'; }).join(' / ').slice(0, 400));
         return regPut(j, g.rows, tryN, overOk, skipLate);
       });
@@ -4872,8 +5067,16 @@
         if (jeju) afSay('🏝 제주 주소 ' + jeju + '줄 앞에 (제주) 붙임');
         return afWk(tsv, mode, function () {
           return afGate('발주 웹 F4 (' + keys.length + '줄)', before + ' · F3 통과 — 등록(F4)은 안 했습니다, 당일 ' + keys.length + '줄 그대로');
-        }, overOk);
+        }, overOk).catch(function (e) {
+          if (NOBOR || !rows.some(function (r) { return r.bor; }) || !/^F3 (수량 경고|통과 못 함)/.test((e && e.message) || '')) throw e;
+          return { borBlock: e.message };                       // F3 에서 막힌 것 — 아직 아무것도 등록 안 됐다
+        });
       }).then(function (w) {
+        if (w.borBlock) {
+          NOBOR = true;
+          afSay('🐟 다른 중량으로 잡은 연어 줄을 발주 웹이 막아 그 줄만 남기고 다시 — ' + w.borBlock.slice(0, 200));
+          return regRound(tryN, overOk, skipLate);
+        }
         if (w.over && !w.done) {                            // ⚖️ 잡은 수량보다 많이 — 등록 안 함, 고치고 한 번 더
           if (tryN >= 1) throw new Error('F3 수량 경고가 손본 뒤에도 남음: ' + w.over.map(function (o) { return o.item + ' ' + o.excess + '개 초과'; }).join(', '));
           step = '수량 더 잡기';
@@ -4987,6 +5190,7 @@
           /* 🔒 12-16 홍팀장 «넉넉만 예외» — 수량 웹에 없는 상품은 그대로 넘기지 않는다(예전엔 통과시켰다) */
           if (!row) { log.push(o.item + ' 수량 웹에 없음 → 등록 안 함'); return; }
           if (row.free) { ok[k] = 1; log.push(o.item + ' 넉넉 → 그대로 등록'); return; }
+          if (famOf(k)) { ok[k] = 1; log.push(o.item + ' 다른 중량으로 잡아 둠 → 그대로 등록'); return; }   // 🐟 줄마다 afHoldGate 가 묶음으로 이미 확인했다
           return freshRow(row).then(function (f) {
             var add = (f.open && !row.locked && !row.closed && row.co) ? Math.min(ex, f.left) : 0;
             var p = add > 0 ? qpost({ do: 'set', tab: whTab(row), nkey: row.key, co: row.co, val: f.mine + add, name: row.name, how: 'pop' }) : Promise.resolve();
