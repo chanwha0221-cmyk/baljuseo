@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.18</title>
+<title>식봄 마진판 v1.19</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -121,7 +121,7 @@ tr.loss{background:var(--bad-soft)}
     <div class="fix">
       <h2>식봄 상품 대량 등록 양식 만들기 — 창고별</h2>
       <div class="note">
-        <div>창고를 누르면 그 창고 <b>상시 상품 중 식봄에 아직 없고, 재고가 있고, 원가가 있는 것</b>만 나옵니다. 체크된 상품만 양식에 들어갑니다.</div>
+        <div>창고를 누르면 그 창고 <b>상시 상품 중 식봄에 아직 없고, 재고가 있고, 원가가 있는 것</b>만 나옵니다. 체크된 상품만 양식에 들어갑니다. <b>잔여 30개 미만</b>은 체크가 풀려 있고, 30개 이상이 되면 저절로 다시 체크됩니다.</div>
         <div><b>가격</b> 매입단가 = masterc 원가 · 판매단가·정가 = 수수료 8% 빼고 마진 <b>12%</b> 이상(위 마진판과 같은 공식, 100원 단위). 기초재고량은 999.</div>
         <div><b>카테고리</b> 상품명으로 골라 넣었습니다 — 빨간 칸은 못 고른 것입니다. [🏷 빈 카테고리 채우기]를 누르면 상품명·원산지로 예상해 채우고 색으로 표시합니다 — 다르면 그 칸을 눌러 바꾸세요.</div>
       </div>
@@ -134,8 +134,8 @@ tr.loss{background:var(--bad-soft)}
         <span class="msg" id="nb-msg">창고를 골라 주세요.</span>
       </div>
       <div class="tbl nb"><table>
-        <thead><tr><th>✔</th><th>상품명</th><th class="num">원가</th><th class="num">식봄 판매가</th><th class="num">마진율</th><th>과세</th><th>판매규격</th><th>판매중량</th><th>원산지</th><th>카테고리</th></tr></thead>
-        <tbody id="nb-tb"><tr><td colspan="10" style="text-align:center;color:var(--sub)">창고를 골라 주세요.</td></tr></tbody>
+        <thead><tr><th>✔</th><th>상품명</th><th class="num">잔여</th><th class="num">원가</th><th class="num">식봄 판매가</th><th class="num">마진율</th><th>과세</th><th>판매규격</th><th>판매중량</th><th>원산지</th><th>카테고리</th></tr></thead>
+        <tbody id="nb-tb"><tr><td colspan="11" style="text-align:center;color:var(--sub)">창고를 골라 주세요.</td></tr></tbody>
       </table></div>
       <div class="note" id="nb-skip"></div>
     </div>
@@ -808,7 +808,14 @@ function originOf(n){
   const m=specOf(n).match(/원산지\s*[:：]\s*([^\n※]+)/), v=m?m[1].trim().replace(/\s+/g,' '):'';
   return v&&v.length<=18&&!/참조|참고/.test(v)?v:'상품 상세정보 참고';
 }
-const NB={wh:'',rows:[],off:new Set(),cat:{},wt:{},guess:new Set()};
+const NB={wh:'',rows:[],pick:{},cat:{},wt:{},guess:new Set()};
+/* 📉 잔여 30개 미만은 처음부터 체크를 풀어 둔다 (2026-12-18 홍팀장 「자숙 참문어 수량이 없는 거 같은데 왜 리스트에 있냐 — 이상 되면 체크돼서 다시 올릴 수 있게」).
+   저장해 두지 않고 그릴 때마다 지금 잔여로 정한다 → 30개 이상이 되면 저절로 체크된다. 손으로 바꾼 것(NB.pick)이 먼저다. 잔여를 모르는 상품(-1)은 안 푼다. */
+const NB_MIN=30;
+function nbRemain(n){ const p=STK&&STK.list[key(n)]; const v=p&&p.remain!=null?Number(p.remain):-1; return v>=0?v:-1; }
+function nbLow(n){ const v=nbRemain(n); return v>=0&&v<NB_MIN; }
+function nbSkipped(wh,n){ const k=key(n); return (NB_SKIP[wh]||[]).some(x=>key(x)===k); }
+function nbOn(n){ const k=key(n); return k in NB.pick?NB.pick[k]:!(nbLow(n)||nbSkipped(NB.wh,n)); }
 /* ☐ 처음부터 체크를 풀어 두는 상품 — 2026-12-16 홍팀장 「경기창고 쯔란은 빼자, 강정소스도 빼고」. 넣고 싶으면 체크만 다시 하면 된다. */
 const NB_SKIP={'경기':['맛상 쯔란 1팩','맛상 문방구 강정소스 1팩'],
   /* 2026-12-16 홍팀장 「5개 빼기」 — 앞 4개는 하루 총수량 30개 이하(대량 주문 출고 불가), 보자기는 포장용 */
@@ -820,9 +827,10 @@ function nbChips(){
      아래 표와 같은 기준으로 세고, 처음부터 체크를 푸는 상품(NB_SKIP)은 안 센다. */
   const reg=nbRegistered(), cnt={}, wait={};   // wait = 재고·원가가 없어 못 올린 상품이 있는 창고
   MCROWS.forEach(r=>{ const w=String(r.wh||'').trim(); if(!w) return; if(!(w in cnt)) cnt[w]=0;
-    const k=key(r.n); if(reg.has(k)||(NB_SKIP[w]||[]).some(n=>key(n)===k)) return;
-    if(stockOf(r.n)==='zero'||!(Number(r.cost)>0)){ wait[w]=1; return; } cnt[w]++; });
-  $('nb-whs').innerHTML=Object.keys(cnt).sort((a,b)=>a.localeCompare(b,'ko')).map(w=>'<button class="chip" data-nbwh="'+esc(w)+'" aria-pressed="'+(NB.wh===w)+'" title="'+(cnt[w]?'아직 식봄에 안 올린 상품 '+cnt[w]+'개':wait[w]?'남은 상품은 재고나 원가가 없습니다':'올릴 상품을 다 올렸습니다')+'">'+esc(w)+' <span style="opacity:.6">'+(cnt[w]?'새로 '+cnt[w]:wait[w]?'재고 없음':'✅ 다 올림')+'</span></button>').join('');
+    const k=key(r.n); if(reg.has(k)||nbSkipped(w,r.n)) return;
+    if(stockOf(r.n)==='zero'||!(Number(r.cost)>0)){ wait[w]=wait[w]||1; return; }
+    if(nbLow(r.n)){ wait[w]=2; return; } cnt[w]++; });
+  $('nb-whs').innerHTML=Object.keys(cnt).sort((a,b)=>a.localeCompare(b,'ko')).map(w=>'<button class="chip" data-nbwh="'+esc(w)+'" aria-pressed="'+(NB.wh===w)+'" title="'+(cnt[w]?'아직 식봄에 안 올린 상품 '+cnt[w]+'개':wait[w]===2?'남은 상품은 잔여 '+NB_MIN+'개 미만입니다':wait[w]?'남은 상품은 재고나 원가가 없습니다':'올릴 상품을 다 올렸습니다')+'">'+esc(w)+' <span style="opacity:.6">'+(cnt[w]?'새로 '+cnt[w]:wait[w]===2?'재고 부족':wait[w]?'재고 없음':'✅ 다 올림')+'</span></button>').join('');
 }
 function nbRender(){
   nbChips();
@@ -839,25 +847,27 @@ function nbRender(){
   NB.rows.sort((a,b)=>a.n.localeCompare(b.n,'ko'));
   $('nb-ship').value=SHIP[NB.wh]||'';
   $('nb-tb').innerHTML=NB.rows.map(x=>{
-    const k=key(x.n), on=!NB.off.has(k);
+    const k=key(x.n), on=nbOn(x.n), q=nbRemain(x.n);
     return '<tr class="'+(on?'':'unchk')+'"><td><input type="checkbox" data-nbk="'+esc(k)+'"'+(on?' checked':'')+'></td><td>'+esc(x.n)+'</td>'
+      +'<td class="num"'+(nbLow(x.n)?' style="color:var(--bad);font-weight:700"':'')+'>'+(q<0?'—':won(q))+'</td>'
       +'<td class="num">'+won(x.c)+'</td><td class="num"><b>'+won(x.p)+'</b></td><td class="num">'+pct(x.rate)+'</td><td>'+(x.tax==='y'?'과세':'면세')+'</td>'
       +'<td>'+esc(x.size)+'</td><td><input class="wtin'+(x.wt?'':' miss')+'" data-nbwt="'+esc(k)+'" value="'+esc(x.wt)+'" placeholder="예: 1kg"></td><td>'+esc(x.org)+'</td>'
       +'<td><input class="catin'+(x.cat?(NB.guess.has(k)?' guess':''):' miss')+'" data-nbcat="'+esc(k)+'" value="'+esc(catLabel(x.cat))+'" placeholder="🔍 카테고리 검색 (예: 양고기)" autocomplete="off"></td></tr>';
-  }).join('')||'<tr><td colspan="10" style="text-align:center;color:var(--sub)">이 창고엔 새로 올릴 상시 상품이 없습니다.</td></tr>';
-  const sel=NB.rows.filter(x=>!NB.off.has(key(x.n)));
+  }).join('')||'<tr><td colspan="11" style="text-align:center;color:var(--sub)">이 창고엔 새로 올릴 상시 상품이 없습니다.</td></tr>';
+  const sel=NB.rows.filter(x=>nbOn(x.n)), low=NB.rows.filter(x=>nbLow(x.n)&&!nbOn(x.n));
   const noCat=sel.filter(x=>!x.cat), noWt=sel.filter(x=>!x.wt);
   const ok=sel.filter(x=>x.cat&&x.wt).length;
   $('nb-out').disabled=!ok;
   const empty=NB.rows.filter(x=>!x.cat).length; $('nb-fill').disabled=!empty; $('nb-fill').textContent='🏷 빈 카테고리 채우기'+(empty?' ('+empty+'개)':'');
   $('nb-out').textContent='📥 대량 등록 양식 만들기 ('+ok+'개)';
   $('nb-msg').innerHTML=esc(NB.wh)+' — 후보 '+NB.rows.length+'개 · 체크 '+sel.length+'개'
+    +(low.length?' · 📉 잔여 '+NB_MIN+'개 미만이라 풀어 둔 '+low.length+'개':'')
     +(noCat.length?' · ⚠️ 카테고리 비어 있는 '+noCat.length+'개':'')
     +(noWt.length?'<br><b style="color:var(--bad)">⚖️ 판매중량 확인 안 된 '+noWt.length+'개 — 빨간 칸에 무게를 넣어야 양식에 들어갑니다:</b> '+noWt.map(x=>esc(x.n)).join(' · '):'');
   $('nb-skip').innerHTML=[['이미 식봄에 있음',skip.reg],['재고 없음',skip.zero],['원가 없음',skip.cost]].filter(a=>a[1].length)
     .map(a=>'<div><b>빠진 것 · '+a[0]+' '+a[1].length+'개</b> '+a[1].map(esc).join(' · ')+'</div>').join('');
 }
-$('nb-whs').addEventListener('click',e=>{ const b=e.target.closest('[data-nbwh]'); if(!b) return; NB.wh=b.dataset.nbwh; NB.off=new Set((NB_SKIP[NB.wh]||[]).map(key)); nbRender(); });
+$('nb-whs').addEventListener('click',e=>{ const b=e.target.closest('[data-nbwh]'); if(!b) return; NB.wh=b.dataset.nbwh; NB.pick={}; nbRender(); });
 $('nb-fill').addEventListener('click',()=>{
   const left=[]; let done=0;
   NB.rows.filter(x=>!x.cat).forEach(x=>{ const p=catFill(x.n), k=key(x.n); if(p){ NB.cat[k]=p; NB.guess.add(k); done++; } else left.push(x.n); });
@@ -866,7 +876,7 @@ $('nb-fill').addEventListener('click',()=>{
 });
 $('nb-tb').addEventListener('change',e=>{
   const c=e.target.closest('[data-nbk]'), w=e.target.closest('[data-nbwt]');
-  if(c){ c.checked?NB.off.delete(c.dataset.nbk):NB.off.add(c.dataset.nbk); nbRender(); }
+  if(c){ NB.pick[c.dataset.nbk]=c.checked; nbRender(); }
   if(w){ const v=w.value.trim().replace(/\s+/g,''); NB.wt[w.dataset.nbwt]=/^\d+(\.\d+)?(kg|g)$/i.test(v)?v.toLowerCase():''; if(v&&!NB.wt[w.dataset.nbwt]) alert('판매중량은 「1kg」·「500g」처럼 숫자+kg/g 로 넣어 주세요.'); nbRender(); }
 });
 /* 🔍 카테고리 검색 (2026-11-08 홍팀장 「양고기 넣으면 그게 맞는 카테고리만 볼 수 있게」)
@@ -910,7 +920,7 @@ POP.addEventListener('mousedown',e=>{
   const d=e.target.closest('[data-p]'); if(!d||!POP_IN) return; e.preventDefault();
   NB.cat[POP_IN.dataset.nbcat]=d.dataset.p; NB.guess.delete(POP_IN.dataset.nbcat); POP.hidden=true; POP_IN=null; nbRender();
 });
-$('nb-all').addEventListener('click',()=>{ if(!NB.wh) return; const any=NB.rows.some(x=>!NB.off.has(key(x.n))); NB.off=any?new Set(NB.rows.map(x=>key(x.n))):new Set(); nbRender(); });
+$('nb-all').addEventListener('click',()=>{ if(!NB.wh) return; const any=NB.rows.some(x=>nbOn(x.n)); NB.pick={}; NB.rows.forEach(x=>{ NB.pick[key(x.n)]=any?false:!nbLow(x.n); }); nbRender(); });   // 전체 선택에도 잔여 부족은 안 넣는다
 $('nb-ship').addEventListener('change',async e=>{
   if(!NB.wh) return; const v=e.target.value.trim(); if((SHIP[NB.wh]||'')===v) return;
   SHIP[NB.wh]=v; try{ await saveKey('sikbom_ship',SHIP); $('nb-msg').textContent=NB.wh+' 택배 배송비명 저장: '+(v||'(비움)'); }catch(err){ $('nb-msg').textContent='저장 실패: '+err.message; }
@@ -920,7 +930,7 @@ $('nb-out').addEventListener('click',async()=>{
   try{
     const ship=$('nb-ship').value.trim();
     if(!ship) throw new Error('택배 배송비명을 넣어 주세요 — 식봄 [상품관리 › 배송 정보 설정]에 있는 이름 그대로입니다(예: 동해_신선택배비 4000원).');
-    const sel=NB.rows.filter(x=>!NB.off.has(key(x.n))&&x.cat&&x.wt);
+    const sel=NB.rows.filter(x=>nbOn(x.n)&&x.cat&&x.wt);
     if(!sel.length) throw new Error('양식에 넣을 상품이 없습니다 (체크했고 카테고리·판매중량이 있는 상품만 들어갑니다).');
     if(!window.JSZip) throw new Error('파일 도구를 못 불러왔습니다. 새로고침 후 다시 눌러 주세요.');
     const buf=await (await fetch('sikbom/bulk-template.xlsx?v='+Date.now(),{cache:'no-store'})).arrayBuffer();
