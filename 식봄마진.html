@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.20</title>
+<title>식봄 마진판 v1.21</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -167,7 +167,7 @@ tr.loss{background:var(--bad-soft)}
     <h2>식봄 품절 적용 — 재고 없는 상품 판매중지</h2>
     <div class="steps">
       <label class="up" for="so">① 식봄 상품리스트(전체) 넣기<input id="so" type="file" accept=".xlsx"></label>
-      <label style="font-size:13px"><input type="checkbox" id="so-back"> 판매중지인데 재고 있는 상품은 다시 판매중으로</label>
+      <label style="font-size:13px"><input type="checkbox" id="so-back"> 판매중지인데 잔여 30개 넘는 상품은 다시 판매중으로</label>
       <button class="btn" id="so-out" disabled>② 품절 적용 파일 만들기</button>
       <button class="btn" id="so-done" disabled>③ ✅ 식봄에 올렸습니다</button>
       <span class="msg" id="so-msg">식봄에서 받은 <b>상품리스트 엑셀(전체)</b>을 넣으면 그 상품 전부가 든 「상품 일괄 수정」 파일을 만듭니다 — 재고 없는 상품만 판매중지.</span>
@@ -248,16 +248,22 @@ function stockOf(n){
   if(STK.z.has(k)) return 'zero';
   return 'gone';
 }
+/* ↩️ 판매중지를 다시 열어도 되나 — 재고가 «있다» 로는 모자란다 (2026-12-18 홍팀장 「병천순대가 왜 풀어도 된다고 하냐」 — 총 9개·잔여 2개였다).
+   기준 = 수량 웹 하루 총수량 30개 이하면 안 연다(규칙상세\식봄점검.md 4번). 이 화면엔 총수량이 안 오고 잔여만 오므로 «잔여 30개 초과» 일 때만 권한다(그러면 총수량도 30 초과). 잔여를 모르면 권하지 않는다. */
+const BACK_OVER=30;
+function remainOf(n){ const k=key(n), p=STK&&(STK.list[k]||STK.day[k]); const a=p&&p.remain!=null&&p.remain!==''?Number(p.remain):NaN, b=STK?Number(STK.d[k]):NaN; const v=Math.max(isFinite(a)?a:-1,isFinite(b)?b:-1); return v; }
+function canReopen(n){ return stockOf(n)==='ok'&&remainOf(n)>BACK_OVER; }
 function listWhen(){ const t=LIST&&(LIST.stamp||LIST.at); return t?new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'; }
 function soldPanel(){
   const el=$('sold'); if(!STK){ el.hidden=true; return; }
   const need=ROWS.filter(x=>x.on&&(x.stock==='zero'||x.stock==='gone'));
-  const back=ROWS.filter(x=>!x.on&&x.stock==='ok');
-  el.hidden=!need.length&&!back.length;
+  const off=ROWS.filter(x=>!x.on&&x.stock==='ok'), back=off.filter(x=>canReopen(x.ours||x.n)), few=off.filter(x=>!canReopen(x.ours||x.n));
+  el.hidden=!need.length&&!back.length&&!few.length;
   el.innerHTML=(need.length?'<h2>🚫 식봄에서 품절 걸어야 할 상품 '+need.length+'개 — 지금 우리 재고가 없습니다</h2><ul>'
       +need.map(x=>'<li><b>'+esc(x.n)+'</b> · '+esc(x.wh)+' — '+(x.stock==='zero'?'재고 0':'masterc 상품리스트에 없음(품절·단종)')+'</li>').join('')+'</ul>':'')
     +(back.length?'<div class="ok"><h2>✅ 판매중지인데 지금 재고 있는 상품 '+back.length+'개 — 다시 열어도 됩니다</h2><ul>'
-      +back.map(x=>'<li>'+esc(x.n)+' · '+esc(x.wh)+'</li>').join('')+'</ul></div>':'')
+      +back.map(x=>'<li>'+esc(x.n)+' · '+esc(x.wh)+' · 잔여 '+remainOf(x.ours||x.n)+'</li>').join('')+'</ul></div>':'')
+    +(few.length?'<div style="font-size:12.5px;color:var(--sub)">📉 판매중지 유지 — 재고가 적습니다: '+few.map(x=>{ const v=remainOf(x.ours||x.n); return esc(x.n)+(v<0?' (잔여 모름)':' (잔여 '+v+')'); }).join(', ')+'</div>':'')
     +'<div style="font-size:12px;color:var(--sub)">식봄 판매여부는 '+esc(listWhen())+' 기준입니다. 이미 바꾸셨으면 식봄 상품리스트를 새로 받아 아래 「식봄 품절 적용」 ①에 넣어 주세요.</div>';
 }
 function view(){
@@ -559,7 +565,7 @@ function soPlan(){
     const code=x.code, to=MAP[code]||MAP[x.n]||'', s=stockOf(to||x.n);
     x.stock=s; x.to=x.on;
     if(x.on==='y'&&(s==='zero'||s==='gone')) x.to='n';
-    else if(back&&x.on==='n'&&s==='ok') x.to='y';
+    else if(back&&x.on==='n'&&canReopen(to||x.n)) x.to='y';
   });
 }
 function soList(){
