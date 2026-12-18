@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-18a';
+  var QTYB_VER = '2026-12-18b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4541,8 +4541,8 @@
       setTimeout(function () { try { c.close(); } catch (e) {} }, 3500);
     } catch (e) {}
   }
-  function afAlarm(title, body) {
-    var a = { title: title, body: String(body || '').slice(0, 700), at: Date.now() };
+  function afAlarm(title, body, kind) {
+    var a = { title: title, body: String(body || '').slice(0, 700), at: Date.now(), k: kind || '' };
     try { localStorage.setItem(ALARM, JSON.stringify(a)); } catch (e) {}      // 다른 수량 탭은 storage 이벤트로 같이 뜬다
     try { afAlarmBar(a); } catch (e) {}
     afBeep();
@@ -4550,7 +4550,18 @@
       if (window.Notification && Notification.permission === 'granted') {
         var nt = new Notification(title, { body: a.body.slice(0, 250), tag: 'qtyb-alarm', renotify: true, requireInteraction: true });
         nt.onclick = function () { window.focus(); nt.close(); };
+        AF.alarmNt = nt;
       }
+    } catch (e) {}
+  }
+  /* 🔕 2026-12-18 홍팀장 «다 된 거 같은데 왜 빨간 창이 떠 있냐» — 11:56 «아직 안 끝남» 띠가 11:57 등록이 끝난 뒤에도 남아 있었다.
+     그 띠(k='slow')만 등록·판이 끝나면 저절로 닫는다. 막힘·못 건 상품·마감 지남 띠는 [확인] 누를 때까지 그대로. 다른 수량 탭은 storage 이벤트로 같이 닫힌다. */
+  function afSlowClear() {
+    try {
+      var a = JSON.parse(localStorage.getItem(ALARM) || 'null');
+      if (!a || a.k !== 'slow') return;
+      localStorage.removeItem(ALARM); afAlarmBar(null);
+      if (AF.alarmNt) { AF.alarmNt.close(); AF.alarmNt = null; }
     } catch (e) {}
   }
   function afAlarmLoad(raw) {
@@ -4650,7 +4661,7 @@
     if (AF.slowKey === key) return;
     AF.slowKey = key;
     var it = afDlItems();
-    afAlarm('🚨 ' + dl + '시 마감 직전인데 자동 발주가 아직 안 끝남', '지금 단계: ' + (AF.where || '시작') + (it.length ? '\n마감 임박: ' + it.join(', ') : '') + '\n등록 중일 수 있으니 발주 웹 [발주 조회] 먼저 확인하세요.');
+    afAlarm('🚨 ' + dl + '시 마감 직전인데 자동 발주가 아직 안 끝남', '지금 단계: ' + (AF.where || '시작') + (it.length ? '\n마감 임박: ' + it.join(', ') : '') + '\n등록 중일 수 있으니 발주 웹 [발주 조회] 먼저 확인하세요.', 'slow');
   }
   function afRun(why) {
     if (AF.busy) return Promise.resolve({ skip: 'busy' });
@@ -4883,6 +4894,7 @@
         }
         if (!w.done) return { f3only: true, w: w };
         AF.reg = true;                                      // 발주 웹 등록(F4) 끝 — 마감 직전 알림은 여기까지만
+        afSlowClear();
         /* 🔒 12-08 등록(F4) 끝 — 옮기기 전에 적어 둔다. 이 뒤에 끊기거나(새로고침·끄기) 옮기기가 실패해도 다음 판이 먼저 옮긴다(두 번 등록 방지) */
         try { localStorage.setItem(AF_PEND, JSON.stringify({ keys: keys, at: Date.now() })); } catch (e) {}
         step = '오늘 탭 이동';
@@ -4915,6 +4927,7 @@
         afSay('✅ ' + nm);
         return afApi('autoflowlog', { ok: true, step: '밤', msg: nm, n: n });
       }
+      AF.reg = true; afSlowClear();                             // 🔕 12-18 판이 끝났다 — 남긴 것이 있으면 아래가 따로 알린다
       if (GATED.length) {                                       // 🔒 12-16 «일부 남김» 으로 같이 알리고 10분 뒤 다시 잡는다
         var had = {}; heldHits.forEach(function (h) { had[nk(h.raw || h.row.name)] = 1; });
         heldHits = heldHits.concat(GATED.filter(function (b) { return !had[nk(b.raw)]; }));
