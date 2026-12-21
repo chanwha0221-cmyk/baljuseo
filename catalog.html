@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>마스터 유통 카탈로그 v23.312</title>
+<title>마스터 유통 카탈로그 v23.313</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -4383,7 +4383,7 @@ function renderLowm(j,lossOnly){
   /* 🏷 특별단가 역마진 — 「지금 바로 확인할 상품」 맨 위 (11-18). [수정] = 그 특별단가 창(값 고치기·끄기는 🏷 특별단가 탭) */
   if(lossOnly&&spcL.length){
     h+='<div style="margin-top:10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:11px;padding:10px 12px">'
-      +'<b style="color:#b91c1c">🏷 특별단가 역마진 '+spcL.length+'개</b> <span style="font-size:12px;color:var(--muted)">— 걸어 둔 특별단가가 공급가·원가보다 낮음(업체별 포함, 기간 없는 장기 것도) · 변동 감시 확인 '+ago(j.spcLossAt)+'</span>'
+      +'<b style="color:#b91c1c">🏷 특별단가 역마진 '+spcL.length+'개</b> <span style="font-size:12px;color:var(--muted)">— 걸어 둔 특별단가가 원가보다 낮음(업체별 포함, 기간 없는 장기 것도) · 변동 감시 확인 '+ago(j.spcLossAt)+'</span>'
       +spcL.map(r=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;padding:5px 0;border-top:1px dashed #fca5a5">'
         +'<span style="flex:1;min-width:240px"><b>'+esc(r.n)+'</b> <button class="cpbtn" data-cp="'+esc(r.n)+'" title="상품명 복사">📋</button> · '+esc(r.wh||'')+' · <b style="color:#1d4ed8">'+esc(r.who||'')+'</b>'
         +' · 특별단가 <b style="color:#b91c1c">'+won(r.price)+'</b>'+(+r.cost>0&&+r.price<+r.cost?' &lt; 원가 '+won(r.cost)+' (1개당 '+won(r.cost-r.price)+'원 밑짐)':'')

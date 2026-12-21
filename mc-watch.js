@@ -259,7 +259,7 @@
 
   /* 🏷 특별단가 역마진 (2026-11-18 홍팀장 「장기 특별단가도 역마진 시에는 바로 떠야 한다」)
      업체별 특별단가는 카탈로그 판매가에 안 실려 저마진 감시에 안 걸렸다 — 공급가가 나중에 올라도 걸어 둔 값 그대로 나갔다.
-     켜짐 + 지금 적용 중(기간 지남·예정 제외) + 특별단가 < 공급가(base) 또는 < 원가(원가표) 를 전부 Edge mcspcloss 로 (빈 목록도 = 다 정상).
+     켜짐 + 지금 적용 중(기간 지남·예정 제외) + 특별단가 < 원가(원가표, 원가 모르면 공급가) 를 전부 Edge mcspcloss 로 (빈 목록도 = 다 정상).
      카탈로그는 2분 폴링에서 빨간 띠로 바로 알리고 «🔴 지금 바로 확인할 상품» 탭 맨 위에 올린다. 🔴 읽기만 — 특별단가는 안 건드린다. */
   var SLSEEN_KEY = 'mcw_spcloss_seen_v1';
   async function spcLossCheck(C) {
@@ -280,8 +280,7 @@
     var bad = (Sp.rows || []).filter(function (r) {
       if (r.active !== 'Y' || !(+r.price > 0) || r.per === 'past' || r.per === 'soon' || r.alive === false) return false;
       var c = costOf(r), p = +r.price;
-      if (c > 0 && p < c) return true;
-      if (c > 0 && (p - c) / p * 100 >= 6) return false;   // 공급가만 밑돌고 원가 대비 6% 이상 남으면 아님 (저마진 lowmSafe 와 같은 규칙)
+      if (c > 0) return p < c;   // 원가 기준 (2026-12-21 홍팀장 「우리는 원가에서 해야지 — 공급가 7, 원가 6 이면 제로 마진이지 역마진은 아니잖아」). 원가를 모를 때만 공급가로 본다
       return +r.base > 0 && p < +r.base;
     }).map(function (r) {
       return { id: r.id, n: r.item, wh: r.wh, who: +r.member_srl ? (r.member_nick || String(r.member_srl)) : '전체', price: +r.price, base: +r.base || 0,

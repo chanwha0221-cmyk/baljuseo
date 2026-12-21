@@ -126,7 +126,7 @@
     var chip = r.per === 'past' ? '<span style="color:#b91c1c;font-weight:700">기간 지남 · 지워 주세요</span>' : r.per === 'soon' ? '<span style="color:var(--muted);font-weight:700">예정</span>' : '<span style="color:#15803d;font-weight:700">적용 중</span>';
     return E((r.d_from || '') + '~' + (r.d_to || '')) + ' ' + chip;
   }
-  /* 🔴 역마진 = 켜짐 · 지금 적용 중 · 특별단가 < 공급가(base) 또는 < 원가(마진 화면 원가, 카탈로그 LOWM_COSTMAP) — 업체별도 (11-18 「장기 특별단가도 역마진이면 바로」) */
+  /* 🔴 역마진 = 켜짐 · 지금 적용 중 · 특별단가 < 원가(마진 화면 원가, 카탈로그 LOWM_COSTMAP) — 업체별도 (11-18 「장기 특별단가도 역마진이면 바로」) */
   function costOf(n) { var m = window.LOWM_COSTMAP || {}; return +m[nk(n)] || 0; }
   function shipOf(n) { var m = window.LOWM_SHIPMAP || {}; return +m[nk(n)] || 0; }
   /* 💰 마진 표 줄이 화면에 없을 때(특별단가 탭 [＋ 걸기]·검색·[수정]) — 마진 화면이 받아 둔 원가·택배비·판매가로 채운다
@@ -139,9 +139,7 @@
   function isLoss(r) {
     if (r.active !== 'Y' || r.per === 'past' || r.per === 'soon' || !(+r.price > 0)) return false;
     var c = costOf(r.item), p = +r.price;
-    if (c > 0 && p < c) return true;
-    /* 공급가(base)만 밑도는 건 원가 대비 마진율 6% 이상이면 역마진 아님 — 저마진 화면 lowmSafe 와 같은 규칙(11-07 홍팀장) */
-    if (c > 0 && (p - c) / p * 100 >= 6) return false;
+    if (c > 0) return p < c;   // 원가 기준 (2026-12-21 홍팀장 「우리는 원가에서 해야지 — 공급가 7, 원가 6 이면 제로 마진이지 역마진은 아니잖아」). 원가를 모를 때만 공급가로 본다
     return +r.base > 0 && p < +r.base;
   }
   /* 📏 한 줄 표 (11-18 홍팀장 「원가·마진 들어가서 스크롤 생기면 폰트를 줄여서 한 줄에 보이게」) — 칸은 전부 줄바꿈 없이,
