@@ -289,6 +289,16 @@
     if (localStorage.getItem(DK) !== t) throw new Error('발주 화면에 저장하지 못했습니다. 식봄은 바꾸지 않았습니다.');
   }
   function dropDraft() { localStorage.removeItem(DK); localStorage.removeItem(FK); }
+  /* 카탈로그는 들어오면 늘 상품 화면부터 연다(주소의 #order 를 지운다) → 상품이 다 실린 뒤 «대신 발주»로 넘긴다 */
+  async function openOrder(C) {
+    for (var t0 = Date.now(); Date.now() - t0 < 60000;) {
+      await nap(700);
+      try {
+        if (C.closed) return;
+        if (/catalog\.html/.test(C.location.pathname) && C.document.readyState === 'complete' && C.eval('typeof ALL!=="undefined"&&ALL.length>0&&!!window.ORDER')) { await nap(800); C.location.hash = 'order'; return; }
+      } catch (e) {}
+    }
+  }
   async function move() {
     if (busy || !S) return;
     var p = picked().ord, L = S.orders.filter(function (o) { return p.indexOf(o.id) >= 0; }); if (!L.length) return;
@@ -319,8 +329,8 @@
           }
         }
       }
-      C.location.href = 'catalog.html?sikbom=' + Date.now() + '#order';
-      draw(); say((warn ? '⚠️ ' : '✅ ') + L.length + '건을 카탈로그 발주 화면에 옮겼습니다. 열린 화면에서 확인하고 [📤 발주 넣고 당일 시트로 바로 보내기]를 눌러 주세요.' + (warn ? ' ' + warn : ' 식봄 발주확인도 됐습니다.'), warn);
+      C.location.href = 'catalog.html?sikbom=' + Date.now(); openOrder(C);
+      draw(); say((warn ? '⚠️ ' : '✅ ') + L.length + '건을 카탈로그 발주 화면에 옮겼습니다. 열린 화면에서 확인하고 [📤 발주 넣고 당일 시트로 바로 보내기]를 눌러 주세요.' + (warn ? ' ' + warn : ' 식봄 발주확인도 됐습니다.') + ' (상품 화면이 보이면 메뉴의 «대신 발주»)', warn);
     } catch (e) { try { C.close(); } catch (x) {} say(e.message, 1); }
     lock(false); runLabel();
   }
