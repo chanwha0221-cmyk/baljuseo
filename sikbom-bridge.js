@@ -1,0 +1,165 @@
+/* 🛒 식봄 다리 — 식봄마진.html 이 연 «sikbomgo» 창에만 확장(마스터 수량대조 1.7.0+)이 꽂는다
+   (2026-12-21 홍팀장 「송장 확인해서 송장 입력하는거랑 마진판에 재고 없는거 버튼 하나로 다 할수 있지 않냐」「그냥 바로 가능하게 만들어」).
+   같은 창이 ① 그룹웨어(운송장 조회) ② 식봄 판매자센터 를 차례로 연다. 로그인은 그 창(홍팀장 크롬)의 것을 그대로 쓴다.
+     그룹웨어 : inv    → 발주사 «식봄» 운송장 — 읽기만
+     식봄     : goods  → 상품 전체(판매여부)      — 읽기만
+                orders → 발송 관리 주문           — 읽기만
+                used   → 이미 식봄에 넣은 송장    — 읽기만
+                stop   → 고른 상품 판매중지 (사람이 마진판 [실행]을 눌렀을 때만)
+                check  → 고른 주문 발주확인   (〃)
+                send   → 고른 주문 발송처리·송장 입력 (〃)
+   🔴 부탁받는 곳은 TOOL 의, 이 창을 연 화면(opener) 하나뿐. 할 수 있는 일은 위 일곱뿐 — 판매중으로 켜기·삭제·주문취소·가격은 없다. */
+(function () {
+  if (window.__sikb) return; window.__sikb = 1;
+  var TOOL = 'https://chanwha0221-cmyk.github.io';
+  var GW = location.hostname === 'service.masterc.co.kr';
+  var txt = function (c) { return c ? c.textContent.trim().replace(/\s+/g, ' ') : ''; };
+  var num = function (s) { return Number(String(s).replace(/[^\d.]/g, '')) || 0; };
+
+  function badge(t, bad) {
+    var b = document.getElementById('sikb-badge');
+    if (!b) { b = document.createElement('div'); b.id = 'sikb-badge'; b.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99999;padding:9px 13px;border-radius:8px;font:13px "Malgun Gothic",sans-serif;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25)'; document.body.appendChild(b); }
+    b.style.background = bad ? '#c0262d' : '#0d6e7a'; b.textContent = '🛒 식봄 마진판이 쓰는 창 — ' + t;
+  }
+  function needLogin() { return !!document.querySelector('input[type=password]'); }
+
+  // 시간 제한 — 끝나지 않는 대기가 실패보다 나쁘다
+  async function get(url, opt) {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 40000);
+    try {
+      var r = await fetch(url, Object.assign({ credentials: 'same-origin', signal: c.signal, cache: 'no-store' }, opt || {}));
+      if (!r.ok) throw new Error('응답 오류 ' + r.status);
+      return await r.text();
+    } catch (e) { throw new Error(e.name === 'AbortError' ? '응답이 늦습니다. 잠시 후 다시 눌러 주세요.' : e.message); }
+    finally { clearTimeout(t); }
+  }
+  async function page(url) {
+    var d = new DOMParser().parseFromString(await get(url), 'text/html');
+    if (d.querySelector('input[type=password]')) throw new Error('식봄 로그인이 풀렸습니다. 열린 창에서 로그인한 뒤 다시 눌러 주세요.');
+    return d;
+  }
+  async function post(url, data) {
+    var s = await get(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' }, body: new URLSearchParams(data) });
+    try { return JSON.parse(s); } catch (e) { throw new Error('식봄 답을 읽지 못했습니다. 식봄 화면에서 처리됐는지 확인해 주세요.'); }
+  }
+
+  /* 머리글 이름으로 칸을 찾는다 — 식봄이 칸 순서를 바꾸면 엉뚱한 칸을 읽지 않고 멈추게 */
+  function colsOf(table, names) {
+    var h = Array.prototype.map.call(table.querySelectorAll('thead th'), function (x) { return x.textContent.replace(/\s+/g, ''); });
+    var o = {};
+    Object.keys(names).forEach(function (k) {
+      var i = h.indexOf(names[k]);
+      if (i < 0) throw new Error('식봄 화면이 바뀌었습니다 («' + names[k] + '» 칸 없음). 아무것도 바꾸지 않았습니다.');
+      o[k] = i;
+    });
+    return o;
+  }
+  function total(d) {
+    var e = d.querySelector('input[name=td_count]');
+    if (!e || !/^\d+$/.test(e.value)) throw new Error('식봄 건수를 읽지 못했습니다. 아무것도 바꾸지 않았습니다.');
+    return +e.value;
+  }
+
+  async function goods() {
+    var out = {}, n = 0, want = 0;
+    for (var p = 1; p <= 40; p++) {
+      var d = await page('/vendor/goods/glist?page=' + p);
+      var g = d.querySelectorAll('td input[name=goods_id]');
+      if (p === 1) {
+        var m = d.body.textContent.match(/전체\s*([\d,]+)\s*건/); want = m ? num(m[1]) : 0;
+        if (!want || !g.length) throw new Error('식봄 상품 목록을 읽지 못했습니다.');
+      }
+      var add = 0;
+      g.forEach(function (x) {
+        var c = x.closest('tr').children; if (out[x.value]) return;
+        out[x.value] = { id: x.value, code: txt(c[3]), n: txt(c[5]), p: num(txt(c[11])), on: x.getAttribute('use_yn') === 'y' ? 'y' : 'n',
+          adm: x.getAttribute('admin_use_yn') || '', eg: x.getAttribute('data-eg-id') || '' }; add++; n++;
+      });
+      if (!add || n >= want) break;
+    }
+    if (n !== want) throw new Error('식봄 상품 ' + want + '개 중 ' + n + '개만 읽혔습니다. 다시 눌러 주세요.');
+    return Object.keys(out).map(function (k) { return out[k]; });
+  }
+
+  async function orders() {
+    var d = await page('/vendor/order/list/send'), tot = total(d);
+    var o = Array.prototype.slice.call(d.querySelectorAll('td input[name=order_goods_id]'));
+    if (!o.length) { if (tot) throw new Error('식봄 주문을 읽지 못했습니다.'); return { total: 0, rows: [] }; }
+    var C = colsOf(o[0].closest('table'), { at: '주문일시', no: '상품주문번호', nm: '받는사람', ph: '배송지연락처', n: '상품명', code: '상품코드', q: '수량' });
+    return { total: tot, rows: o.map(function (x) {
+      var c = x.closest('tr').children;
+      return { id: x.value, os: x.getAttribute('order_status'), ds: x.getAttribute('order_delivery_status'), cs: x.getAttribute('order_claim_status'),
+        wt: x.getAttribute('data-weight_diff_refund_yn') === 'y', at: txt(c[C.at]), no: txt(c[C.no]), nm: txt(c[C.nm]), ph: txt(c[C.ph]), n: txt(c[C.n]), code: txt(c[C.code]), q: num(txt(c[C.q])) };
+    }) };
+  }
+
+  async function used() {
+    var d = await page('/vendor/order/list/delivery'), tot = total(d);
+    var o = Array.prototype.slice.call(d.querySelectorAll('td input[name=order_goods_id]'));
+    if (!o.length) { if (tot) throw new Error('식봄 배송 관리를 읽지 못했습니다.'); return { total: 0, rows: [] }; }
+    var C = colsOf(o[0].closest('table'), { trk: '송장번호', n: '상품명', code: '상품코드', nm: '받는사람', ph: '배송지연락처', q: '수량', at: '주문일시' });
+    return { total: tot, rows: o.map(function (x) {
+      var c = x.closest('tr').children, i = c[C.trk].querySelector('input');
+      return { id: x.value, trk: String(i ? i.value : txt(c[C.trk])).replace(/\D/g, ''), n: txt(c[C.n]), code: txt(c[C.code]), nm: txt(c[C.nm]), ph: txt(c[C.ph]), q: num(txt(c[C.q])), at: txt(c[C.at]) };
+    }) };
+  }
+
+  var CAR = { 'CJ대한통운': 'DE001', '씨제이대한통운': 'DE001', '우체국택배': 'DE002', '한진택배': 'DE003', '로젠택배': 'DE004', '롯데택배': 'DE005' };
+  function ids(a) {
+    if (!Array.isArray(a) || !a.length || a.length > 200 || a.some(function (x) { return !/^\d+$/.test(String(x)); })) throw new Error('고른 번호가 이상합니다. 아무것도 바꾸지 않았습니다.');
+    return a.map(String);
+  }
+  function why(r) { return r && (r.result_msg || r.result_message) || ('식봄이 거절했습니다 (' + (r && r.result_code) + ')'); }
+  async function pick(list, ds) {   // 누르기 직전 식봄의 지금 상태를 다시 본다
+    var now = {}; (await orders()).rows.forEach(function (x) { now[x.id] = x; });
+    var bad = list.filter(function (i) { var x = now[i]; return !x || x.os !== 'OS002' || x.ds !== ds || (x.cs !== 'OCS001' && x.cs !== 'OCS008'); });
+    if (bad.length) throw new Error('그 사이 상태가 바뀐 주문이 ' + bad.length + '건 있습니다. 다시 확인해 주세요.');
+  }
+
+  var CMD = GW ? {
+    inv: async function (m) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(m.st) || !/^\d{4}-\d\d-\d\d$/.test(m.ed)) throw new Error('기간이 이상합니다.');
+      var s = await get('/gw2/inv.php?a=list', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-GW2': '1' }, body: JSON.stringify({ st: m.st, ed: m.ed, sup: '-1', ty: '0', on: '식봄', ob: '', nm: '', ph: '' }) });
+      var j; try { j = JSON.parse(s); } catch (e) { j = {}; }
+      if (!j.ok || !Array.isArray(j.rows)) throw new Error('운송장을 못 읽었습니다 — ' + (j.why || '그룹웨어 로그인을 확인해 주세요'));
+      return j.rows.filter(function (r) { return String(r[7]).trim() === '식봄' && r[13]; })
+        .map(function (r) { return { dt: r[1], item: r[10], cour: r[12], trk: String(r[13]).replace(/\D/g, ''), nm: r[14], ph: r[15] }; });
+    }
+  } : {
+    goods: goods, orders: orders, used: used,
+    stop: async function (m) {
+      var a = ids(m.ids), r = await post('/vendor/goods/glist_proc', { action: 'sales_n', goods_ids: a.join(',') });
+      if (r.result_code !== '00') throw new Error(why(r));
+      return a.length;
+    },
+    check: async function (m) {
+      var a = ids(m.ids); await pick(a, 'OSD001');
+      var r = await post('/vendor/order/order_send_list_proc', { action: 'delivery_check', order_goods_ids: a.join(',') });
+      if (r.result_code !== '00') throw new Error(why(r));
+      return a.length;
+    },
+    send: async function (m) {
+      var L = m.list || [], a = ids(L.map(function (x) { return x.id; }));
+      var s = L.map(function (x) {
+        if (!CAR[x.cour]) throw new Error('모르는 택배사: ' + x.cour);
+        if (!/^\d{10,14}$/.test(x.trk)) throw new Error('송장번호가 이상합니다: ' + x.trk);
+        return x.id + '//DTC001//' + CAR[x.cour] + '//' + x.trk;
+      }).join(',');
+      await pick(a, 'OSD002');
+      var r = await post('/vendor/order/order_send_list_proc', { action: 'delivery_send', order_goods_ids: s });
+      if (r.result_code !== '00') throw new Error(why(r));
+      return a.length;
+    }
+  };
+
+  window.addEventListener('message', async function (ev) {
+    if (ev.origin !== TOOL || !window.opener || ev.source !== window.opener) return;
+    var m = ev.data; if (!m || m.sikb !== 1 || !m.rid) return;
+    var re = function (o) { ev.source.postMessage(Object.assign({ sikb: 2, rid: m.rid }, o), TOOL); };
+    if (m.cmd === 'ping') return re({ ok: true, data: { site: GW ? 'gw' : 'fs', login: !needLogin() } });
+    if (!Object.prototype.hasOwnProperty.call(CMD, m.cmd)) return re({ ok: false, error: '이 창에서 할 수 없는 일입니다.' });
+    try { re({ ok: true, data: await CMD[m.cmd](m) }); }
+    catch (e) { re({ ok: false, error: e.message || String(e) }); }
+  });
+  if (needLogin()) badge((GW ? '그룹웨어' : '식봄') + ' 로그인을 해 주세요', true); else badge('끝날 때까지 닫지 마세요');
+})();

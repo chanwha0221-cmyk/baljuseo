@@ -1,0 +1,192 @@
+/* 🛒 식봄 한 번에 — 송장 입력 + 재고 없는 상품 판매중지 (2026-12-21 홍팀장 「버튼 하나로 다 할수 있지 않냐」「그냥 바로 가능하게 만들어」)
+   식봄마진.html 맨 위 칸. ① [식봄 확인] = 읽기만 하고 바꿀 목록을 보여 준다 ② [실행] = 체크한 것만 식봄에 넣고, 다시 읽어 확인한다.
+   식봄·그룹웨어는 다른 사이트라 «sikbomgo» 창을 열고 그 창의 다리(sikbom-bridge.js, 확장이 꽂음)에 부탁한다.
+   🔴 저절로 도는 일은 없다. 다시 판매중으로 켜기는 여기 없다. */
+(function (root) {
+  var K = function (s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); };
+  var D = function (s) { return String(s || '').replace(/\D/g, ''); };
+  /* 운송장 «(제주) A x 2 / B x 1» → [{k,n,q}] */
+  function items(s) {
+    return String(s || '').replace(/^\s*\(제주\)\s*/, '').split(' / ').map(function (t) {
+      var m = t.trim().replace(/^\(제주\)\s*/, '').match(/^(.*\S)\s+x\s+(\d+)$/); return m ? { n: m[1], k: K(m[1]), q: +m[2] } : null;
+    }).filter(Boolean);
+  }
+  /* 송장 짝 맞추기 — 받는 분·연락처·상품(완전일치)·수량이 다 맞고 발주일이 주문일 이후일 때만. 애매하면 넣지 않는다.
+     orders [{id,at,nm,ph,n,code,q}] · inv [{dt,item,cour,trk,nm,ph}] · used [{trk,n,code}] · names(o) → 같은 상품으로 볼 이름들(우리 상품명 포함) */
+  function match(orders, inv, used, names) {
+    var ks = function (o) { return names(o).map(K).filter(Boolean); };
+    var done = {}; used.forEach(function (u) { ks(u).forEach(function (k) { done[u.trk + '|' + k] = 1; }); });
+    var L = []; inv.forEach(function (r) { items(r.item).forEach(function (i) { L.push({ dt: r.dt, trk: r.trk, cour: r.cour, p: K(r.nm) + '|' + D(r.ph), k: i.k, n: i.n, q: i.q }); }); });
+    var out = {};
+    orders.slice().sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }).forEach(function (o) {
+      var me = K(o.nm) + '|' + D(o.ph), day = o.at.slice(0, 10), k = ks(o);
+      var mine = L.filter(function (l) { return l.p === me && l.dt >= day; });
+      var c = mine.filter(function (l) { return k.indexOf(l.k) >= 0 && !l.took && !done[l.trk + '|' + l.k]; });
+      var same = orders.filter(function (x) { return K(x.nm) + '|' + D(x.ph) === me && ks(x).some(function (z) { return k.indexOf(z) >= 0; }); });
+      var ex = c.filter(function (l) { return l.q === o.q; }), hit = null, use = [], why = '';
+      var twin = same.filter(function (x) { return x.q === o.q; }).length;
+      if (ex.length && ex.length <= twin) { ex.sort(function (a, b) { return a.dt < b.dt ? -1 : 1; }); hit = ex[0]; use = [hit]; }
+      else if (ex.length) why = '맞는 송장이 ' + ex.length + '개라 고르지 않았습니다';
+      else if (c.length && same.length === 1) {   // 나뉘어 나간 주문 — 같은 날 것의 수량 합이 맞으면 첫 송장
+        var days = c.map(function (l) { return l.dt; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+        var ok = days.filter(function (d) { return c.filter(function (l) { return l.dt === d; }).reduce(function (a, l) { return a + l.q; }, 0) === o.q; });
+        if (ok.length === 1) { use = c.filter(function (l) { return l.dt === ok[0]; }); hit = use[0]; }
+        else why = '수량이 다릅니다 (운송장 ' + c.map(function (l) { return l.q + '개'; }).join('·') + ')';
+      }
+      else if (c.length) why = '같은 분 주문이 여러 건이라 고르지 않았습니다';
+      else if (mine.some(function (l) { return k.indexOf(l.k) < 0; })) why = '운송장 상품명이 다릅니다 (' + mine.filter(function (l) { return k.indexOf(l.k) < 0; }).map(function (l) { return l.n; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ') + ')';
+      else why = '아직 운송장이 없습니다';
+      use.forEach(function (l) { l.took = 1; });
+      out[o.id] = hit ? { trk: hit.trk, cour: hit.cour, dt: hit.dt, split: use.length > 1 ? use.length : 0 } : { why: why };
+    });
+    return out;
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { match: match, items: items }; return; }
+
+  /* ── 창 하나로 두 사이트 ── */
+  var W = null, wait = {}, seq = 0, S = null, busy = false;
+  var GW = 'https://service.masterc.co.kr', FS = 'https://seller.foodspring.co.kr';
+  window.addEventListener('message', function (ev) {
+    if ((ev.origin !== GW && ev.origin !== FS) || !W || ev.source !== W) return;
+    var m = ev.data; if (!m || m.sikb !== 2 || !wait[m.rid]) return;
+    var w = wait[m.rid]; delete wait[m.rid]; clearTimeout(w.t);
+    if (m.ok) w.ok(m.data); else w.no(new Error(m.error || '실패했습니다.'));
+  });
+  function ask(origin, cmd, extra, ms) {
+    return new Promise(function (ok, no) {
+      if (!W || W.closed) return no(new Error('식봄 창이 닫혔습니다. [식봄 확인]을 다시 눌러 주세요.'));
+      var rid = 's' + (++seq) + '_' + Date.now();
+      wait[rid] = { ok: ok, no: no, t: setTimeout(function () { delete wait[rid]; var e = new Error('식봄 답이 늦습니다. 식봄 화면에서 처리됐는지 확인한 뒤 다시 눌러 주세요.'); e.slow = 1; no(e); }, ms || 120000) };
+      W.postMessage(Object.assign({}, extra || {}, { sikb: 1, rid: rid, cmd: cmd }), origin);
+    });
+  }
+  var nap = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  async function ready(origin, label) {
+    var t0 = Date.now(), seen = 0;
+    while (Date.now() - t0 < (seen ? 180000 : 25000)) {
+      if (W.closed) throw new Error('식봄 창이 닫혔습니다. [식봄 확인]을 다시 눌러 주세요.');
+      try {
+        var p = await ask(origin, 'ping', {}, 1200);
+        if (p.login) return;
+        seen = 1; say(label + ' 로그인이 풀렸습니다. 열린 창에서 로그인해 주세요 (3분 기다립니다).', 1);
+      } catch (e) { if (!e.slow) throw e; }
+      await nap(500);
+    }
+    throw new Error(label + ' 창과 연결되지 않았습니다. 크롬 확장 «마스터 수량대조»가 1.7.0 이상인지, ' + label + '에 로그인돼 있는지 확인해 주세요.');
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  function say(t, bad) { var m = $('go-msg'); m.textContent = t; m.className = bad ? 'msg neg' : 'msg'; }
+  function lock(on) { busy = on; $('go-scan').disabled = on; $('go-run').disabled = on || !picked().n; $('go-list').querySelectorAll('input').forEach(function (i) { i.disabled = on; }); }
+  function namesOf(o) {
+    var to = MAP[o.code] || MAP[o.n] || '', r = ROWS.filter(function (x) { return x.code === o.code; })[0];
+    return [o.n, to, r ? r.ours : ''];
+  }
+  function picked() {
+    var v = { ship: [], stop: [], n: 0 };
+    document.querySelectorAll('#go-list input[data-go]:checked').forEach(function (i) { v[i.getAttribute('data-go')].push(i.value); });
+    v.n = v.ship.length + v.stop.length; return v;
+  }
+  function runLabel() { var p = picked(); $('go-run').textContent = '② 실행' + (p.n ? ' — 송장 ' + p.ship.length + '건 · 판매중지 ' + p.stop.length + '개' : ''); $('go-run').disabled = busy || !p.n; }
+
+  function plan() {
+    var few = Object.keys(STK.list).length < 100;   // 재고 자료가 덜 온 날 멀쩡한 상품을 내리지 않게
+    var on = S.goods.filter(function (g) { return g.on === 'y'; });
+    S.stop = on.map(function (g) { return Object.assign({ stock: stockOf(MAP[g.code] || MAP[g.n] || g.n) }, g); }).filter(function (g) { return g.stock === 'zero' || g.stock === 'gone'; });
+    S.many = few || S.stop.length > Math.max(15, on.length * 0.2);
+    S.m = match(S.orders, S.inv, S.used, namesOf);
+    S.orders.forEach(function (o) {
+      var r = S.m[o.id]; if (r.why) return;
+      if (o.os !== 'OS002' || (o.ds !== 'OSD001' && o.ds !== 'OSD002') || (o.cs !== 'OCS001' && o.cs !== 'OCS008')) S.m[o.id] = { why: '취소·보류 상태라 넣지 않습니다' };
+      else if (o.wt) S.m[o.id] = { why: '출고중량을 넣어야 하는 상품입니다. 식봄에서 직접 해 주세요' };
+      else if (!/^\d{10,14}$/.test(r.trk)) S.m[o.id] = { why: '송장번호 자릿수가 이상합니다 (' + r.trk + ')' };
+    });
+  }
+  function draw() {
+    var ok = S.orders.filter(function (o) { return !S.m[o.id].why; }), no = S.orders.filter(function (o) { return S.m[o.id].why; });
+    var h = '<h3>🚚 송장 넣을 주문 ' + ok.length + '건</h3>';
+    if (ok.length) h += '<div class="tbl"><table><thead><tr><th>받는 분 / 상품</th><th>주문일</th><th>수량</th><th>송장</th></tr></thead><tbody>' + ok.map(function (o) {
+      var r = S.m[o.id];
+      return '<tr><td><label><input type="checkbox" data-go="ship" value="' + esc(o.id) + '" checked> <b>' + esc(o.nm) + '</b> · ' + esc(o.n) + '</label></td><td>' + esc(o.at.slice(5, 10)) + '</td><td class="num">' + o.q + '</td><td>' + esc(r.cour) + ' ' + esc(r.trk) + (r.split ? '<span class="ours">' + r.split + '개로 나뉘어 나감, 첫 송장</span>' : '') + (o.ds === 'OSD001' ? '<span class="ours">발주확인도 같이 합니다</span>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+    if (no.length) h += '<div class="note"><div><b>안 넣는 주문 ' + no.length + '건</b></div>' + no.map(function (o) { return '<div>' + esc(o.nm) + ' · ' + esc(o.n) + ' ' + o.q + '개 (' + esc(o.at.slice(5, 10)) + ' 주문) — ' + esc(S.m[o.id].why) + '</div>'; }).join('') + '</div>';
+    if (S.more) h += '<div class="note neg">' + esc(S.more) + '</div>';
+    h += '<h3>🚫 판매중지할 상품 ' + S.stop.length + '개</h3>';
+    if (S.many) h += '<div class="note neg">재고 없음으로 나온 상품이 평소보다 많습니다. 재고 자료가 덜 온 것일 수 있어 체크를 풀어 두었습니다.</div>';
+    h += S.stop.map(function (g) {
+      var bar = g.adm === 'n' ? '식봄이 막아 둔 상품' : g.eg ? '행사 상품이라 식봄에서 직접' : '';
+      return '<div><label><input type="checkbox" data-go="stop" value="' + esc(g.id) + '"' + (bar ? ' disabled data-bar="1"' : S.many ? '' : ' checked') + '> <b>' + esc(g.n) + '</b> — ' + (g.stock === 'zero' ? '재고 0' : 'masterc 상품리스트에 없음(품절·단종)') + (bar ? ' · ' + bar : '') + '</label></div>';
+    }).join('');
+    $('go-list').innerHTML = h; runLabel();
+  }
+
+  async function scan() {
+    if (busy) return;
+    if (!STK || !LIST) { say('재고 자료를 아직 못 읽었습니다. 새로고침 후 다시 눌러 주세요.', 1); return; }
+    // 창은 누른 순간 바로 열어야 팝업 차단에 안 걸린다
+    W = window.open('', 'sikbomgo', 'width=1100,height=760');
+    if (!W) { say('창이 막혔습니다. 주소창 오른쪽에서 팝업을 허용해 주세요.', 1); return; }
+    W.location.href = GW + '/gw2/inv.php';
+    $('go-list').innerHTML = ''; S = null; lock(true);
+    try {
+      var day = function (ago) { return new Date(Date.now() + 9 * 3600000 - ago * 86400000).toISOString().slice(0, 10); };
+      var N = { at: Date.now() };
+      say('운송장을 읽는 중입니다…'); await ready(GW, '그룹웨어');
+      N.inv = await ask(GW, 'inv', { st: day(31), ed: day(0) });
+      W.location.href = FS + '/vendor/order/list/send';
+      say('식봄 주문을 읽는 중입니다…'); await ready(FS, '식봄');
+      var o = await ask(FS, 'orders'), u = await ask(FS, 'used');
+      N.orders = o.rows; N.used = u.rows;
+      if (o.total > o.rows.length) N.more = '식봄 주문 ' + o.total + '건 중 ' + o.rows.length + '건만 보입니다. 이번 것을 넣은 뒤 한 번 더 눌러 주세요.';
+      if (u.total > u.rows.length) N.more = (N.more ? N.more + ' ' : '') + '이미 보낸 주문이 많아 최근 ' + u.rows.length + '건만 대조했습니다.';
+      say('식봄 상품과 우리 재고를 맞춰 보는 중입니다…');
+      N.goods = await ask(FS, 'goods');
+      useCat(await within(sb('catalog', {}), 45000));
+      S = N; plan(); draw();
+      say('확인했습니다. 목록을 보고 [② 실행]을 눌러 주세요. 식봄은 아직 하나도 바뀌지 않았습니다.');
+    } catch (e) { S = null; $('go-list').innerHTML = ''; say(e.message, 1); }
+    lock(false); runLabel();
+  }
+
+  async function run() {
+    if (busy || !S) return;
+    var p = picked(); if (!p.n) return;
+    if (Date.now() - S.at > 20 * 60000) { say('확인한 지 20분이 지났습니다. [① 식봄 확인]을 다시 눌러 주세요.', 1); return; }
+    lock(true); var res = [], bad = [];
+    var by = {}; S.orders.forEach(function (o) { by[o.id] = o; });
+    try {
+      if (p.ship.length) {
+        try {
+          var chk = p.ship.filter(function (i) { return by[i].ds === 'OSD001'; });
+          if (chk.length) { say('발주확인 ' + chk.length + '건 넣는 중입니다…'); await ask(FS, 'check', { ids: chk }); }
+          say('송장 ' + p.ship.length + '건 넣는 중입니다…');
+          await ask(FS, 'send', { list: p.ship.map(function (i) { return { id: i, cour: S.m[i].cour, trk: S.m[i].trk }; }) });
+        } catch (e) { bad.push('송장: ' + e.message); }
+        // 식봄이 «됐다»고 해도 다시 읽어서 확인한다
+        var u = {}; (await ask(FS, 'used')).rows.forEach(function (x) { u[x.id] = x.trk; });
+        var good = p.ship.filter(function (i) { return u[i] === S.m[i].trk; }), miss = p.ship.filter(function (i) { return u[i] !== S.m[i].trk; });
+        res.push('송장 ' + good.length + '건 들어감');
+        if (miss.length) bad.push('송장이 확인되지 않은 주문 ' + miss.length + '건 — ' + miss.map(function (i) { return by[i].nm; }).join(', '));
+      }
+      if (p.stop.length) {
+        say('판매중지 ' + p.stop.length + '개 넣는 중입니다…');
+        try { await ask(FS, 'stop', { ids: p.stop }); } catch (e) { bad.push('판매중지: ' + e.message); }
+      }
+      var g = await ask(FS, 'goods'), st = {}; g.forEach(function (x) { st[x.id] = x; });
+      if (p.stop.length) {
+        var left = p.stop.filter(function (i) { return st[i] && st[i].on === 'y'; });
+        res.push('판매중지 ' + (p.stop.length - left.length) + '개 됨');
+        if (left.length) bad.push('아직 판매중인 상품 ' + left.map(function (i) { return st[i].n; }).join(', '));
+      }
+      // 위쪽 🚫 안내도 지금 식봄 상태로
+      try { await soSync({ name: '식봄 직접 확인', rows: g }, 0, function (x) { return x.on; }, false); } catch (e) { bad.push('맨 위 안내는 못 바꿨습니다: ' + e.message); }
+    } catch (e) { bad.push(e.message); }
+    S = null; $('go-list').innerHTML = bad.length ? '<div class="note neg">' + bad.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>' : '';
+    say((bad.length ? '⚠️ ' : '✅ ') + (res.join(' · ') || '넣은 것이 없습니다') + (bad.length ? ' — 아래를 확인해 주세요.' : '. 식봄을 다시 읽어 확인했습니다.'), bad.length);
+    lock(false); runLabel();
+    if (!bad.length && W && !W.closed) W.close();
+  }
+  $('go-scan').addEventListener('click', scan);
+  $('go-run').addEventListener('click', run);
+  $('go-list').addEventListener('change', runLabel);
+})(this);

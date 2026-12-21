@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.22</title>
+<title>식봄 마진판 v1.24</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -141,6 +141,16 @@ tr.loss{background:var(--bad-soft)}
     </div>
   </section>
   <section id="t-margin" style="display:grid;gap:18px">
+  <!-- 🛒 식봄 한 번에 (2026-12-21 홍팀장 「송장 입력이랑 재고 없는거 버튼 하나로」) — 하는 일은 sikbom-go.js -->
+  <div class="fix" id="go">
+    <h2>🛒 식봄 한 번에 — 송장 입력 · 재고 없는 상품 판매중지</h2>
+    <div class="steps">
+      <button class="btn" id="go-scan">① 식봄 확인</button>
+      <button class="btn" id="go-run" disabled>② 실행</button>
+      <span class="msg" id="go-msg">①은 읽기만 합니다. 바꿀 목록을 보고 ②를 누르면 식봄에 들어갑니다.</span>
+    </div>
+    <div id="go-list" style="display:grid;gap:8px"></div>
+  </div>
   <!-- 🚫 식봄에서 품절 걸어야 할 상품 (2026-11-08 홍팀장 「상품리스트 넣었을 때 우리 지금 재고 없는 상품은 품절 걸어야 한다고 알려주는 기능」) -->
   <div class="sold" id="sold" hidden></div>
   <div class="receipt" id="sum"></div>
@@ -316,18 +326,20 @@ function useMc(mc){
   MCAT=mc.at||0; MC={}; MCROWS=mc.rows||[];
   MCROWS.forEach(r=>{ const c=costReal(r); if(r.n&&c>0) MC[key(r.n)]={n:r.n,cost:c}; });
 }
+function useCat(cat){
+  if(!cat||!(cat.mc||[]).length) throw new Error('우리 재고 자료를 못 읽었습니다. 잠시 후 다시 눌러 주세요.');
+  const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
+  STK={list:{},day:{},z:new Set((cat.qtyZ||[]).map(key)),d:{},spec:{}};
+  (cat.mc||[]).forEach(p=>{ if(p&&p.n) STK.list[key(p.n)]=p; });
+  if(!cat.mcDayDay||String(cat.mcDayDay)===today) (cat.mcDay||[]).forEach(r=>{ if(r&&r.n) STK.day[key(r.n)]=r; });
+  Object.keys(cat.qtyD||{}).forEach(k=>{ STK.d[key(k)]=+cat.qtyD[k]||0; });
+  (cat.media||[]).forEach(r=>{ if(r&&r[0]&&r[3]) STK.spec[key(r[0])]=String(r[3]); });
+}
 async function boot(){
   try{
     const [ms,mc,cat]=await Promise.all([sb('mailset',{}),sb('mcget',{full:1}),sb('catalog',{}).catch(()=>null)]);
     useMc(mc);
-    if(cat){
-      const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replace(/-/g,'');
-      STK={list:{},day:{},z:new Set((cat.qtyZ||[]).map(key)),d:{},spec:{}};
-      (cat.mc||[]).forEach(p=>{ if(p&&p.n) STK.list[key(p.n)]=p; });
-      if(!cat.mcDayDay||String(cat.mcDayDay)===today) (cat.mcDay||[]).forEach(r=>{ if(r&&r.n) STK.day[key(r.n)]=r; });
-      Object.keys(cat.qtyD||{}).forEach(k=>{ STK.d[key(k)]=+cat.qtyD[k]||0; });
-      (cat.media||[]).forEach(r=>{ if(r&&r[0]&&r[3]) STK.spec[key(r[0])]=String(r[3]); });
-    }
+    if(cat&&(cat.mc||[]).length) useCat(cat);
     if(!Object.keys(MC).length) throw new Error('masterc 원가가 비어 있습니다. masterc 에서 [📤 상시 보내기] 딸깍을 한 번 해 주세요.');
     $('ourNames').innerHTML=Object.values(MC).map(o=>'<option value="'+esc(o.n)+'">').join('');
     const set=ms.set||{};
@@ -1011,5 +1023,6 @@ $('nb-out').addEventListener('click',async()=>{
 });
 boot();
 </script>
+<script src="sikbom-go.js?v=123"></script>
 </body>
 </html>
