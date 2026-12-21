@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-21b';
+  var QTYB_VER = '2026-12-21c';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -703,7 +703,7 @@
           var o = WAIT[k] || { qty: 0, got: 0, pend: 0, done: 0 };
           var live = /기다리는/.test(S(x.c[jS]));
           var tw = String(x.c[0] || '').match(/\d{2}-\d{2}\s+\d{1,2}:\d{2}/g) || [];   // [건 때, 바뀜]
-          if (live) { o.qty += num(x.c[jQ]); o.pend++; o.at = o.at || tw[0] || ''; } else o.done++;
+          if (live) { o.qty += num(x.c[jQ]); o.pend++; o.at = o.at || tw[0] || ''; (o.ats = o.ats || []).push({ t: tw[0] || '', q: num(x.c[jQ]) }); } else o.done++;
           o.got += num(x.c[jG]);                          // '—' 은 0 으로 읽힌다 — 화면 안내용
           /* 🧹 대기로 받은 것 — 받은 수는 누적이라 정리 쪽이 «지난번보다 늘어난 만큼» 만 처리한다 */
           var jW = colOf(wait.th, /창고/);
@@ -1476,10 +1476,14 @@
         return freshRow(row).then(function (f) {
           var rt = tmv(rc.t);
           /* 반대쪽 = 증량을 받았으면 대기, 대기로 받았으면 증량. 받은 시각보다 먼저 건 것만. */
+          /* 🔴 12-21 대기는 건마다 시각을 본다 — 예전엔 «가장 최근 대기» 하나만 봐서, 수락 직후 새 대기가 끼면
+                먼저 건 대기까지 통째로 안 물렀다. 새로 건 몫은 남기고 먼저 건 몫만큼만 무른다. */
+          var oldQ = ((WAIT[rc.k] && WAIT[rc.k].ats) || []).reduce(function (n, a) { return n + (tmv(a.t) && tmv(a.t) <= rt ? a.q : 0); }, 0);
           var opp = rc.kind === 'more'
-            ? (WAIT[rc.k] && WAIT[rc.k].at && tmv(WAIT[rc.k].at) <= rt ? f.waitList : [])
+            ? (oldQ > 0 ? f.waitList : [])
             : f.moreList.filter(function (m) { return tmv(m.at) && tmv(m.at) <= rt; });
           var have = opp.reduce(function (n, it) { return n + (num(it.qty) || 1); }, 0);
+          if (rc.kind === 'more') have = Math.min(have, oldQ);
           var n = Math.min(rc.delta, have);
           var what = rc.kind === 'more' ? 'unwait' : 'unmore';
           if (!n) { d.done[rc.id] = rc.qty; dedupSave(d); return; }   // 겹친 게 없다 — 처리한 것으로 적는다
