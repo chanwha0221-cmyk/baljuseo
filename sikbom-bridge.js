@@ -8,7 +8,10 @@
                 stop   → 고른 상품 판매중지 (사람이 마진판 [실행]을 눌렀을 때만)
                 check  → 고른 주문 발주확인   (〃)
                 send   → 고른 주문 발송처리·송장 입력 (〃)
-   🔴 부탁받는 곳은 TOOL 의, 이 창을 연 화면(opener) 하나뿐. 할 수 있는 일은 위 일곱뿐 — 판매중으로 켜기·삭제·주문취소·가격은 없다. */
+                sheet  → 「판매가 일괄 수정」 양식 받기 — 읽기만
+                pcheck → 고친 양식을 식봄 파일 검사에 넣어 봄 — 가격은 안 바뀐다
+                pgo    → 바로 앞 pcheck 를 통과한 파일을 적용 (〃)
+   🔴 부탁받는 곳은 TOOL 의, 이 창을 연 화면(opener) 하나뿐. 할 수 있는 일은 위 목록뿐 — 판매중으로 켜기·삭제·주문취소는 없다. */
 (function () {
   if (window.__sikb) return; window.__sikb = 1;
   var TOOL = 'https://chanwha0221-cmyk.github.io';
@@ -24,11 +27,12 @@
   function needLogin() { return !!document.querySelector('input[type=password]'); }
 
   // 시간 제한 — 끝나지 않는 대기가 실패보다 나쁘다
-  async function get(url, opt) {
-    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 40000);
+  async function get(url, opt, ms, bin) {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, ms || 40000);
     try {
       var r = await fetch(url, Object.assign({ credentials: 'same-origin', signal: c.signal, cache: 'no-store' }, opt || {}));
       if (!r.ok) throw new Error('응답 오류 ' + r.status);
+      if (bin) { if (!/spreadsheetml/.test(r.headers.get('content-type') || '')) throw new Error('식봄이 판매가 양식을 주지 않았습니다. 로그인을 확인해 주세요.'); return await r.arrayBuffer(); }
       return await r.text();
     } catch (e) { throw new Error(e.name === 'AbortError' ? '응답이 늦습니다. 잠시 후 다시 눌러 주세요.' : e.message); }
     finally { clearTimeout(t); }
@@ -116,6 +120,35 @@
     if (bad.length) throw new Error('그 사이 상태가 바뀐 주문이 ' + bad.length + '건 있습니다. 다시 확인해 주세요.');
   }
 
+  /* 판매가 — 식봄은 「판매가 일괄 수정」 엑셀로만 받는다: 받기(price_down2) → 검사(price_chk2) → 적용(price_go2) */
+  async function priceForm(action) {
+    var d = await page('/vendor/goods/glist?page=1'), F = d.querySelector('#excelUploadFrm'), f = new FormData();
+    if (!F || !F.querySelector('input[name=file_3]')) throw new Error('식봄 판매가 수정 화면이 바뀌었습니다. 아무것도 바꾸지 않았습니다.');
+    F.querySelectorAll('input[type=hidden][name]').forEach(function (e) { f.append(e.name, e.value); });
+    f.set('action', action); return f;
+  }
+  function ans(s) { try { return JSON.parse(s); } catch (e) { throw new Error('식봄 답을 읽지 못했습니다. 식봄 화면에서 처리됐는지 확인해 주세요.'); } }
+  var passed = '';
+  async function pcheck(m) {
+    passed = '';
+    if (!(m.buf instanceof ArrayBuffer) || !m.buf.byteLength) throw new Error('판매가 파일이 비어 있습니다.');
+    var f = await priceForm('price_chk2');
+    f.set('file_3', new File([m.buf], 'price.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    var r = ans(await get('/vendor/goods/glist_excel_control', { method: 'POST', body: f }, 100000));
+    var dec = function (s) { try { return decodeURIComponent(String(s || '')).replace(/\+/g, ' '); } catch (e) { return String(s); } };
+    var L = Object.keys(r.error_data || {}).map(function (k) { return dec(r.error_data[k].error_type) + ': ' + dec(r.error_data[k].error_msg); });
+    var ok = r.result_code === '00' && Number(r.error_cnt) === 0 && !!r.upload_file_name;
+    if (ok) passed = r.upload_file_name;
+    return { ok: ok, code: r.result_code, goods: Number(r.goods_cnt) || 0, errors: Number(r.error_cnt) || 0, notes: L.slice(0, 10) };
+  }
+  async function pgo() {
+    if (!passed) throw new Error('식봄 파일 검사를 통과한 것이 없습니다. 가격은 바뀌지 않았습니다.');
+    var f = await priceForm('price_go2'); f.set('upload_file_name', passed); passed = '';
+    var r = ans(await get('/vendor/goods/glist_excel_control', { method: 'POST', body: f }, 100000));
+    if (r.result_code !== '00') throw new Error(why(r));
+    return true;
+  }
+
   var CMD = GW ? {
     inv: async function (m) {
       if (!/^\d{4}-\d\d-\d\d$/.test(m.st) || !/^\d{4}-\d\d-\d\d$/.test(m.ed)) throw new Error('기간이 이상합니다.');
@@ -126,7 +159,8 @@
         .map(function (r) { return { dt: r[1], item: r[10], cour: r[12], trk: String(r[13]).replace(/\D/g, ''), nm: r[14], ph: r[15] }; });
     }
   } : {
-    goods: goods, orders: orders, used: used,
+    goods: goods, orders: orders, used: used, pcheck: pcheck, pgo: pgo,
+    sheet: async function () { return await get('/vendor/goods/glist_excel_control', { method: 'POST', body: await priceForm('price_down2') }, 60000, true); },
     stop: async function (m) {
       var a = ids(m.ids), r = await post('/vendor/goods/glist_proc', { action: 'sales_n', goods_ids: a.join(',') });
       if (r.result_code !== '00') throw new Error(why(r));
