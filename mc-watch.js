@@ -14,9 +14,9 @@
        상시는 mc-list.js, 당일은 mc-day.js ①② 와 같은 모양이다.
      · 🐟 당일 자동 등록 (2026-10-16 홍팀장 「당일도 등록하려고 이지랄 한 거 아님?」) — mc-day.js ① 과 같은 규칙:
        아직 등록 안 한 당일 상품 중 잔여 > 0 · 규칙가 있음 · 규칙가 ≥ 공급가 인 것만 규칙가·오늘만으로 등록.
-       이미 등록한 것(꺼둔 것 포함)·잔여 0 은 손대지 않는다. 규칙가 < 공급가(역마진)는 등록하지 않고 확인창으로 알린다.
+       이미 등록한 것(꺼둔 것 포함)·잔여 0 은 손대지 않는다. 규칙가 < 원가(역마진)는 등록하지 않고 확인창으로 알린다.
      · 🔴 매 확인 끝에 서버(lowmq)의 «지금 바로 확인할 상품» 중 안 물어본 것을 한 개씩 확인창으로 묻는다 (lossAsk, 10-16).
-       기준 = 역마진(판매가 < 공급가) + 마진율 6% 미만 중 새로 생기거나 값이 바뀐 것, 👌괜찮음 제외 — 서버 한 곳에서 정한다.
+       기준 = 역마진(판매가 < 원가) + 마진율 6% 미만 중 새로 생기거나 값이 바뀐 것, 👌괜찮음 제외 — 서버 한 곳에서 정한다.
        마진율 = (판매가 − 원가) ÷ 판매가 (11-24 — 택배비는 분모에 안 넣음). 원가는 이 창 밖으로 안 나간다.
      · 📝 스펙 최신화 자동 (2026-11-04 홍팀장) — 서울 시간 08:30~15:30, 30분마다 한 번(spec-sync.js). 바뀐 스펙만 고친다.
      · 🚨 리모컨 공급가 ≠ 웹 판매가 알림 (2026-11-10, rkCheck) — 읽기만, 고치는 건 사람.
@@ -53,7 +53,7 @@
     stEl.textContent = (S.err ? '⚠️ ' + S.err + '\n\n' : '')
       + '마지막 확인: ' + (S.lastCheck ? hm(new Date(S.lastCheck)) : '아직') + '\n'
       + '마지막 카탈로그 반영: ' + (S.lastPush ? hm(new Date(S.lastPush)) : '아직') + '  (오늘 ' + S.pushes + '번)\n'
-      + (S.loss && S.loss.length ? '🔴 지금 역마진(판매가 < 공급가) ' + S.loss.length + '개: ' + S.loss.slice(0, 6).map(function (x) { return x.n + '(' + x.how + ')'; }).join(', ') + (S.loss.length > 6 ? ' …' : '') + '\n' : '✅ 역마진 없음\n')
+      + (S.loss && S.loss.length ? '🔴 지금 역마진(판매가 < 원가) ' + S.loss.length + '개: ' + S.loss.slice(0, 6).map(function (x) { return x.n + '(' + x.how + ')'; }).join(', ') + (S.loss.length > 6 ? ' …' : '') + '\n' : '✅ 역마진 없음\n')
       + (S.rk && S.rk.length ? '🚨 리모컨 공급가 ≠ 웹 판매가 ' + S.rk.length + '개 (정산은 리모컨 값 — 관리 › 당일상품에서 손으로): '
           + S.rk.slice(0, 6).map(function (x) { return (x.loss ? '🔴' : '🟠') + x.n + ' ' + x.rk.toLocaleString() + '/' + x.sell.toLocaleString(); }).join(', ') + (S.rk.length > 6 ? ' …' : '') + '\n' : '✅ 리모컨 = 판매가\n')
       + '📝 스펙 최신화: ' + (S.specMsg || '아직 (08:30~15:30 30분마다)') + '\n'
@@ -555,7 +555,8 @@
     var ok = [], skip = [], fail = [];
     for (var i = 0; i < rows.length; i++) {
       var c = rows[i];
-      if (+c.base > 0 && +c.sug < +c.base) { skip.push('· ' + c.n + ' 규칙가 ' + won(c.sug) + ' < 공급가 ' + won(c.base) + ' — 등록가 ' + won(c.reg.price) + ' 그대로'); continue; }
+      var ls = lossOf(c, +c.sug);
+      if (ls) { skip.push('· ' + c.n + ' 규칙가 ' + won(c.sug) + ' < ' + ls.t + ' ' + won(ls.v) + ' — 등록가 ' + won(c.reg.price) + ' 그대로'); continue; }
       try {
         var fd = new FormData();
         fd.append('a', 'daily_save'); fd.append('wh', c.wh); fd.append('item', c.n); fd.append('price', String(Math.round(+c.sug)));
@@ -566,9 +567,9 @@
       } catch (e) { fail.push(c.n + ' — ' + (e && e.message ? e.message : e)); }
     }
     if (ok.length) { log('📏 특별단가 빠진 당일 → 규칙가 ' + ok.length + '개\n' + ok.join('\n')); notify('📏 특별단가 빠짐 → 규칙가 ' + ok.length + '개', ok.slice(0, 5).join('\n')); }
-    if (skip.length) { log('⚠️ 특별단가 빠졌는데 규칙가가 공급가보다 낮아 안 고침 ' + skip.length + '개\n' + skip.join('\n')); notify('⚠️ 규칙가 < 공급가 — 등록가 안 고침', skip.slice(0, 3).join('\n')); }
+    if (skip.length) { log('⚠️ 특별단가 빠졌는데 규칙가가 원가보다 낮아 안 고침 ' + skip.length + '개\n' + skip.join('\n')); notify('⚠️ 규칙가 < 원가 — 등록가 안 고침', skip.slice(0, 3).join('\n')); }
     if (fail.length) { log('⚠️ 규칙가 맞춤 실패 ' + fail.length + '개\n' + fail.join('\n')); notify('⚠️ 규칙가 맞춤 실패 ' + fail.length + '개', fail.slice(0, 3).join('\n')); }
-    return { n: ok.length, txt: (ok.length ? ' · 📏 특별단가 빠진 당일 규칙가 ' + ok.length + '개' : '') + (skip.length ? ' · ⚠️ 규칙가<공급가 ' + skip.length + '개' : '') + (fail.length ? ' · ⚠️ 맞춤 실패 ' + fail.length + '개' : '') };
+    return { n: ok.length, txt: (ok.length ? ' · 📏 특별단가 빠진 당일 규칙가 ' + ok.length + '개' : '') + (skip.length ? ' · ⚠️ 규칙가<원가 ' + skip.length + '개' : '') + (fail.length ? ' · ⚠️ 맞춤 실패 ' + fail.length + '개' : '') };
   }
 
   /* ── 🐟 당일 자동 등록 — mc-day.js ① 과 같은 규칙·같은 요청(daily_save · 규칙가 · 오늘만) ── */
@@ -584,7 +585,8 @@
   async function dayRegister(Q) {
     var won = function (n) { return Math.round(+n || 0).toLocaleString(); };
     var fresh = (Q.cands || []).filter(function (r) { return r.k === 'day' && !r.reg && r.remain > 0; });
-    var under = function (r) { var b = +(r.base || 0); return b > 0 && +r.sug < b; };
+    var under = function (r) { return lossOf(r, +r.sug); };   // 원가 기준 (12-21)
+    var lv = function (c) { return under(c).v; };
     var go = fresh.filter(function (r) { return +r.sug > 0 && !under(r); });
     var loss = fresh.filter(function (r) { return +r.sug > 0 && under(r); });
     var ok = [], fail = [];
@@ -599,17 +601,17 @@
       notify('🐟 당일 자동 등록 ' + ok.length + '개', ok.slice(0, 5).map(function (c) { return c.n + ' ' + won(c.sug); }).join('\n'));
     }
     if (fail.length) { log('⚠️ 당일 등록 실패 ' + fail.length + '개\n' + fail.slice(0, 10).join('\n')); notify('⚠️ 당일 등록 실패 ' + fail.length + '개', fail.slice(0, 3).join('\n')); }
-    /* 규칙가 < 공급가 — 등록하지 않는다. 같은 상품·같은 값이면 한 번만 묻는다 */
+    /* 규칙가 < 원가 — 등록하지 않는다. 같은 상품·같은 값이면 한 번만 묻는다 */
     if (loss.length) {
       var prev = {}; try { prev = JSON.parse(localStorage.getItem(DAYSKIP_KEY) || '{}') || {}; } catch (e) {}
-      var cur = {}; loss.forEach(function (c) { cur[c.n + '|' + c.sug + '|' + c.base] = 1; });
+      var cur = {}; loss.forEach(function (c) { cur[c.n + '|' + c.sug + '|' + lv(c)] = 1; });
       try { localStorage.setItem(DAYSKIP_KEY, JSON.stringify(cur)); } catch (e) {}
-      var nw = loss.filter(function (c) { return !prev[c.n + '|' + c.sug + '|' + c.base]; });
+      var nw = loss.filter(function (c) { return !prev[c.n + '|' + c.sug + '|' + lv(c)]; });
       if (nw.length) {
-        var lines = nw.map(function (c) { return '· ' + c.n + ' (잔여 ' + c.remain + ' · 규칙가 ' + won(c.sug) + ' / 공급가 ' + won(c.base) + ' → 마진 ' + won(c.sug - c.base) + ')'; }).join('\n');
+        var lines = nw.map(function (c) { return '· ' + c.n + ' (잔여 ' + c.remain + ' · 규칙가 ' + won(c.sug) + ' / ' + under(c).t + ' ' + won(lv(c)) + ' → 마진 ' + won(c.sug - lv(c)) + ')'; }).join('\n');
         log('⚠️ 당일 등록 안 함(마진 마이너스) ' + nw.length + '개\n' + lines);
         notify('⚠️ 당일 등록 안 함 ' + nw.length + '개 — 마진 마이너스', nw.slice(0, 5).map(function (c) { return c.n; }).join('\n'));
-        S.dayAsk = '⚠️ 당일 — 수량은 있는데 규칙가가 공급가보다 낮아 등록하지 않았습니다 (' + nw.length + '개)\n\n' + lines
+        S.dayAsk = '⚠️ 당일 — 수량은 있는데 규칙가가 원가보다 낮아 등록하지 않았습니다 (' + nw.length + '개)\n\n' + lines
           + '\n\n[확인] masterc 당일상품 열기 — 가격 정해서 손으로 등록   [취소] 닫기';
       }
     }
@@ -650,21 +652,31 @@
   /* ── 🔴 고정가 역마진 (2026-10-15 홍팀장 「고정값을 해놔도 거기서 역마진 날 수 있어 — 고정가도 체크해야 해」) ──
      연안 오육미전복 1kg: 아침 당일 등록가 39,500(공급가 38,500 기준)으로 고정 → 낮에 공급가 41,500 으로 올랐는데
      등록가는 그대로라 한 개당 2,000 밑졌다. 특별단가(전체)도 같다 — 규칙을 안 타서 공급가가 올라도 안 따라간다.
-     → 매 확인마다 «판매가 < 공급가»(역마진)를 찾는다. 판정은 공급가(base) — 원가 칸 아님(mc-day.js 주석, 09-29).
+     → 매 확인마다 «판매가 < 원가»(역마진)를 찾는다 (12-21, 옛 기준은 공급가).
        상시 = a=cost 의 sell(특별단가 반영된 웹 판매가), 당일 = daily_cand 의 켜둔 등록가(reg.price).
      같은 상품·같은 값이면 한 번만 알린다(공급가가 또 오르면 다시 알린다). */
   var LOSS_KEY = 'mcw_loss_seen_v1';
+  /* 💰 역마진 = 원가 기준 (2026-12-21 홍팀장 「일반 상품이랑 당일도 원가 기준으로 바꿔」 — 원가와 같으면 제로마진). 원가를 모를 때만 공급가로 본다.
+     원가 = 원가 + (원가 택배비 − 받는 택배비), 서버 mcCostEff 와 같은 식. */
+  var ECS = {};
+  function ecLoad(C) { if (C && C.ok) { ECS = {}; (C.rows || []).forEach(function (r) { ECS[nkey(r.n)] = { c: +r.cost || 0, cs: +r.cost_ship || 0 }; }); } }
+  function effCost(r) {
+    var x = ECS[nkey(r.n)] || {}, c = +r.cost || x.c || 0, cs = +r.cost_ship || x.cs || 0, m = String(r.ship || '').replace(/,/g, '').match(/\d+/);
+    return c > 0 ? c + (cs > 0 ? cs - (m ? +m[0] : 0) : 0) : 0;
+  }
+  function lossOf(r, p) { var c = effCost(r), b = +r.base || 0; return c > 0 ? (p < c ? { t: '원가', v: c } : null) : (b > 0 && p < b ? { t: '공급가', v: b } : null); }
   function lossCheck(C, Q) {
+    ecLoad(C);
     var out = [], won = function (n) { return Math.round(n).toLocaleString(); };
     (C && C.ok ? (C.rows || []) : []).forEach(function (r) {
       if (r.k === 'day') return;                                   // 당일은 아래 daily_cand 로 본다
-      var sell = +r.sell || 0, base = +r.base || 0;
-      if (sell > 0 && base > 0 && sell < base) out.push({ n: r.n, wh: r.wh, sell: sell, base: base, how: r.how === 'special' ? '특별단가' : '규칙', at: '#special' });
+      var sell = +r.sell || 0, ls = lossOf(r, sell);
+      if (sell > 0 && ls) out.push({ n: r.n, wh: r.wh, sell: sell, base: ls.v, bt: ls.t, how: r.how === 'special' ? '특별단가' : '규칙', at: '#special' });
     });
     (Q && Q.ok ? (Q.cands || []) : []).forEach(function (r) {
       if (r.k !== 'day' || !r.reg || !r.reg.on) return;
-      var sell = +r.reg.price || 0, base = +r.base || 0;
-      if (sell > 0 && base > 0 && sell < base) out.push({ n: r.n, wh: r.wh, sell: sell, base: base, how: '당일 등록가', at: '#daily', remain: r.remain });
+      var sell = +r.reg.price || 0, ls = lossOf(r, sell);
+      if (sell > 0 && ls) out.push({ n: r.n, wh: r.wh, sell: sell, base: ls.v, bt: ls.t, how: '당일 등록가', at: '#daily', remain: r.remain });
     });
     S.loss = out;
     var prev = {}; try { prev = JSON.parse(localStorage.getItem(LOSS_KEY) || '{}') || {}; } catch (e) {}
@@ -673,12 +685,12 @@
     var fresh = out.filter(function (x) { return !prev[x.n + '|' + x.sell + '|' + x.base]; });
     if (!fresh.length) return;
     var lines = fresh.slice(0, 15).map(function (x) {
-      return '· ' + x.n + ' (' + x.wh + ', ' + x.how + ') 판매가 ' + won(x.sell) + ' < 공급가 ' + won(x.base)
+      return '· ' + x.n + ' (' + x.wh + ', ' + x.how + ') 판매가 ' + won(x.sell) + ' < ' + x.bt + ' ' + won(x.base)
         + ' → 개당 ' + won(x.base - x.sell) + ' 손해' + (x.remain != null ? ' · 잔여 ' + x.remain : '');
     }).join('\n') + (fresh.length > 15 ? '\n… 외 ' + (fresh.length - 15) + '개' : '');
     log('🔴 역마진 ' + fresh.length + '개\n' + lines);   // 알림·확인창은 lossAsk(서버 긴급 목록)가 한 번만 띄운다
     // 확인창은 tick 이 카탈로그로 보낸 «뒤에» 띄운다 — 먼저 띄우면 카탈로그가 옛 값으로 열린다(confirm 이 보내기를 멈춰 세운다)
-    S.lossAsk = '🔴 역마진 — 판매가가 공급가보다 낮습니다 (' + fresh.length + '개)\n\n' + lines
+    S.lossAsk = '🔴 역마진 — 판매가가 원가보다 낮습니다 (' + fresh.length + '개)\n\n' + lines
       + (fresh.some(function (x) { return x.at === '#daily'; }) ? '\n\n🙈 당일은 업체 화면에서 숨겨 뒀습니다 — 단가를 고치거나 [✅ 이 가격으로 노출]을 눌러야 다시 보입니다.' : '')
       + '\n\n[확인] 확인하러 가기 — 카탈로그 «지금 바로 확인할 상품»에서 단가 수정   [취소] 닫기';
   }
@@ -736,7 +748,7 @@
       for (var i = 0; i < fresh.length; i++) {
         var r = fresh[i];
         var m = '🔴 확인할 상품 (' + (i + 1) + '/' + fresh.length + ')\n\n' + r.n + '  (' + r.wh + ' · ' + (r.k === '당일' ? '🐟 당일' : '상시') + ')\n→ ' + r.why
-          + (r.why === '역마진' ? ' — 판매가가 공급가보다 낮습니다'
+          + (r.why === '역마진' ? ' — 판매가가 원가보다 낮습니다'
              : r.why === '규격 역전' ? ' — 더 큰 규격(' + (r.big || '') + ')보다 비쌉니다. 옛 특별단가·등록가가 남아 있는지 확인하세요'
              : ' — 마진율 6% 미만으로 새로 들어왔거나 값이 바뀌었습니다')
           + (r.hold ? '\n🙈 업체 화면에서 숨겨 뒀습니다 — 단가를 고치거나 [✅ 이 가격으로 노출]을 눌러야 다시 보입니다.' : '')
