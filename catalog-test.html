@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.309</title>
+<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.310</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -1460,6 +1460,15 @@ function goneInfo(name){
   return {n:STALEGONE.get(k),wh:r.wh||'',last:dash(r.stock),gone};
 }
 const goneMd=d=>d?(+d.slice(5,7)+'/'+(+d.slice(8,10))):'';
+/* 🚫 품절 안내 한 줄 — 마지막 입고일부터 오늘(서울)까지 며칠째인지 센다 (2026-12-21 홍팀장 「일수로 바꿔」). 달력 날짜 그대로(일요일 포함).
+   입고일을 모르는 상품만 예전 문구. 검색·변동사항 검색·발주 화면(order.js)이 같이 쓴다. */
+function goneMsg(g){
+  if(g&&g.last){
+    const n=Math.round((Date.parse(new Date(Date.now()+9*3600000).toISOString().slice(0,10))-Date.parse(g.last))/86400000);
+    if(n>0)return goneMd(g.last)+' 입고 이후 '+n+'일째 재입고가 없어 품절입니다.';
+  }
+  return '5일 이상 재입고가 되지 않아 품절처리 되었습니다.';
+}
 let RESTOCK=new Map();           // 🔁 생물 재입고 (장기 미입고로 내려갔다가 오늘 다시 수량이 잡힌 것, 2026-11-19)
 const isExc=n=>EXC.has(pkey(n))||MCEXC.has(pkey(n));
 const mcExcWhy=n=>MCEXC.get(pkey(n))||'';
@@ -2134,7 +2143,7 @@ function render(){
     /* 🕓 장기 미입고로 내린 상품은 카드 대신 안내 한 줄 (2026-11-19 홍팀장 「검색했을 때 5일 이상 재입고가 되지 않아 품절처리 되었습니다 라고」) */
     const hk=new Set(hits.map(p=>pkey(p.name)));
     const gone=[...STALEGONE.entries()].filter(([k,n])=>!hk.has(k)&&nameHit({name:n})).map(([k,n])=>n);
-    const goneHtml=gone.length?('<div class="lowq" style="margin:0 0 10px">'+gone.map(n=>{const g=goneInfo(n);return '🚫 <b>'+esc(n)+'</b> — 5일 이상 재입고가 되지 않아 품절처리 되었습니다.'+(g&&g.last?' (마지막 입고 '+goneMd(g.last)+')':'');}).join('<br>')+'</div>'):'';
+    const goneHtml=gone.length?('<div class="lowq" style="margin:0 0 10px">'+gone.map(n=>{const g=goneInfo(n);return '🚫 <b>'+esc(n)+'</b> — '+goneMsg(g);}).join('<br>')+'</div>'):'';
     empty.style.display=(hits.length||gone.length)?'none':'block';
     view.innerHTML=goneHtml+'<div class="meta"><div><b>'+won(hits.length)+'</b>개'+(byBody.length?' <span style="color:var(--muted)">(상품명 '+won(byName.length)+' · 📄 상품 내용 '+won(byBody.length)+')</span>':'')+' · '
       +(scopeLbl?('<b>'+esc(scopeLbl)+'</b> 안에서 검색 <button class="ordb2" id="qall" style="padding:3px 10px;font-size:11.5px;margin-left:6px">전체 창고에서 찾기</button>'):'전체 창고 검색')
@@ -3095,7 +3104,7 @@ function chgFind(q){
   STALEGONE.forEach((n,k)=>{
     if(!hit(n))return;
     const g=goneInfo(n)||{};
-    at(n,g.wh).ev.push({day:g.gone||'',kind:'품절처리',price:'',note:'5일 이상 재입고가 되지 않아 품절처리 되었습니다.'+(g.last?' (마지막 입고 '+goneMd(g.last)+')':'')});
+    at(n,g.wh).ev.push({day:g.gone||'',kind:'품절처리',price:'',note:goneMsg(g)});
   });
   const live=new Map();let still=0;
   ALL.forEach(p=>{
