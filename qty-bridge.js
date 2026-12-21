@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-21a';
+  var QTYB_VER = '2026-12-21b';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -409,7 +409,7 @@
         lines++;
         var inRow = {};
         prod.split(' / ').forEach(function (part) {
-          var t = S(part);
+          var t = noJeju(S(part));
           if (!t) return;
           var m = t.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);
           var name = m ? S(m[1]) : t;
@@ -445,6 +445,8 @@
      우리 발주 상품명도 같은 자로 재야 맞는다.
      🔴 추측 매칭은 하지 않는다 — 한 글자라도 다르면 «못 찾음»으로 남겨 홍팀장이 본다.
         (상품명 완전일치 규칙. 창고명 접두어만 떼는 것이 유일한 예외) */
+  /* 🏝 시트 상품명 앞 «(제주) » (12-21 홍팀장 「시트에도」) — 상품을 세고 비교할 땐 떼고 본다 */
+  function noJeju(s) { return String(s == null ? '' : s).trim().replace(/^\(제주\)\s*/, ''); }
   function nk(s) {
     return String(s == null ? '' : s)
       .replace(/^\s*\[[^\]]*\]\s*/, '')        // [마스터/인천] 같은 머리표
@@ -4408,7 +4410,7 @@
   }
   function afHeldLine(k, held) {                                 // 당일 줄(E:N)에 안 잡힌 상품이 들어 있나
     return String(String(k).split('\t')[5] || '').split(' / ').some(function (p) {
-      p = p.trim(); if (!p) return false;
+      p = noJeju(p); if (!p) return false;
       var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);   // afLateItem 과 같은 셈
       var nm = m ? m[1].trim() : p;
       return !!held[nk(nm)] || ALIAS.some(function (a) { return a.hit(nm) && held[nk(a.to)]; });   // 연어·홍어는 대표 줄로
@@ -4901,7 +4903,7 @@
   function afHoldItems(k) {                                     // 당일 줄(E:N) → [{n, q}]
     var out = [];
     String(String(k).split('\t')[5] || '').split(' / ').forEach(function (p) {
-      p = p.trim(); if (!p) return;
+      p = noJeju(p); if (!p) return;
       var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);   // afLateItem 과 같은 셈
       var nm = m ? m[1].trim() : p;
       out.push({ n: dropTail(nm) || nm, q: m ? +m[2] : 1 });
@@ -5217,7 +5219,7 @@
   function afLateItem(k) {                                       // 당일 줄(E:N)에서 마감 지난 상품 — 없으면 null
     var parts = String(String(k).split('\t')[5] || '').split(' / ');
     for (var i = 0; i < parts.length; i++) {
-      var p = parts[i].trim(); if (!p) continue;
+      var p = noJeju(parts[i]); if (!p) continue;
       var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);   // 웹앱 qtyMoveOut_ 와 같은 셈
       var nm = m ? m[1].trim() : p, row = IDX && IDX[nk(nm)], ml = row ? minsLeft(dlHour(row.dlRaw)) : null;
       if (ml != null && ml < 0) return { name: nm, dl: dlHour(row.dlRaw) };
@@ -5231,7 +5233,7 @@
         var it = afLateItem(r.k); if (!it) return;
         var c = String(r.k).split('\t'), q = 0;
         String(c[5]).split(' / ').forEach(function (p) {
-          p = p.trim();
+          p = noJeju(p);
           var m = p.match(/^(.*?)\s*[xX×]\s*(\d+)\s*(?:[(（][^)）]*[)）]?\s*)*$/);
           if ((m ? m[1].trim() : p) === it.name) q += m ? +m[2] : 1;
         });
