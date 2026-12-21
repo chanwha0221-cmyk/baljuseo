@@ -1,10 +1,13 @@
 /* 🛒 식봄 한 번에 — 송장 입력 + 재고 없는 상품 판매중지 + 마진 모자란 상품 판매가 올리기 (2026-12-21 홍팀장 「버튼 하나로 다 할수 있지 않냐」「그냥 바로 가능하게 만들어」)
    식봄마진.html 맨 위 칸. ① [식봄 확인] = 읽기만 하고 바꿀 목록을 보여 준다 ② [실행] = 체크한 것만 식봄에 넣고, 다시 읽어 확인한다.
    식봄·그룹웨어는 다른 사이트라 «sikbomgo» 창을 열고 그 창의 다리(sikbom-bridge.js, 확장이 꽂음)에 부탁한다.
+   🧾 [발주로 옮기기] = 체크한 신규 주문을 카탈로그 🧾 대신 발주(식봄) 칸에 채우고 식봄 «발주확인»까지 (2026-12-21 홍팀장 「카탈로그 발주로 옮기기 버튼도」).
+      발주를 넣는 건 그 화면에서 사람이 한다. 발주확인이 안 된 주문은 옮기지 않는다. 재고 0 은 체크를 풀어 둔다.
    🔴 저절로 도는 일은 없다. 다시 판매중으로 켜기는 여기 없다. 판매가는 올리기만 한다 — 셈은 마진판과 같은 newPrice·rateMin. */
 (function (root) {
   var K = function (s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); };
   var D = function (s) { return String(s || '').replace(/\D/g, ''); };
+  var NOTRK = '아직 운송장이 없습니다';
   /* 운송장 «(제주) A x 2 / B x 1» → [{k,n,q}] */
   function items(s) {
     return String(s || '').replace(/^\s*\(제주\)\s*/, '').split(' / ').map(function (t) {
@@ -35,13 +38,18 @@
       }
       else if (c.length) why = '같은 분 주문이 여러 건이라 고르지 않았습니다';
       else if (mine.some(function (l) { return k.indexOf(l.k) < 0; })) why = '운송장 상품명이 다릅니다 (' + mine.filter(function (l) { return k.indexOf(l.k) < 0; }).map(function (l) { return l.n; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ') + ')';
-      else why = '아직 운송장이 없습니다';
+      else why = NOTRK;
       use.forEach(function (l) { l.took = 1; });
       out[o.id] = hit ? { trk: hit.trk, cour: hit.cour, dt: hit.dt, split: use.length > 1 ? use.length : 0 } : { why: why };
     });
     return out;
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { match: match, items: items }; return; }
+  /* 식봄 주문 → 카탈로그 발주 한 줄. 업체명 칸은 비운다(정산업체 = 식봄) */
+  function toRow(o, name) {
+    var z = D(o.zip), ad = String(o.ad || '').trim();
+    return { biz: '', name: name, qty: String(o.q), rcv: o.nm, addr: z && ad.indexOf(z) < 0 ? '(' + z + ')' + ad : ad, tel: o.ph, msg: o.msg || '', otel: '' };
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { match: match, items: items, toRow: toRow }; return; }
 
   /* ── 창 하나로 두 사이트 ── */
   var W = null, wait = {}, seq = 0, S = null, busy = false;
@@ -77,17 +85,18 @@
 
   var $ = function (id) { return document.getElementById(id); };
   function say(t, bad) { var m = $('go-msg'); m.textContent = t; m.className = bad ? 'msg neg' : 'msg'; }
-  function lock(on) { busy = on; $('go-scan').disabled = on; $('go-run').disabled = on || !picked().n; $('go-list').querySelectorAll('input').forEach(function (i) { i.disabled = on; }); }
+  function lock(on) { busy = on; $('go-scan').disabled = on; $('go-run').disabled = on || !picked().n; $('go-move').disabled = on || !picked().ord.length; $('go-list').querySelectorAll('input').forEach(function (i) { i.disabled = on; }); }
   function namesOf(o) {
     var to = MAP[o.code] || MAP[o.n] || '', r = ROWS.filter(function (x) { return x.code === o.code; })[0];
     return [o.n, to, r ? r.ours : ''];
   }
   function picked() {
-    var v = { ship: [], stop: [], price: [], n: 0 };
+    var v = { ord: [], ship: [], stop: [], price: [], n: 0 };
     document.querySelectorAll('#go-list input[data-go]:checked').forEach(function (i) { v[i.getAttribute('data-go')].push(i.value); });
     v.n = v.ship.length + v.stop.length + v.price.length; return v;
   }
-  function runLabel() { var p = picked(); $('go-run').textContent = '② 실행' + (p.n ? ' — 송장 ' + p.ship.length + '건 · 판매중지 ' + p.stop.length + '개 · 판매가 ' + p.price.length + '개' : ''); $('go-run').disabled = busy || !p.n; }
+  function runLabel() { var p = picked(); $('go-run').textContent = '② 실행' + (p.n ? ' — 송장 ' + p.ship.length + '건 · 판매중지 ' + p.stop.length + '개 · 판매가 ' + p.price.length + '개' : ''); $('go-run').disabled = busy || !p.n;
+    $('go-move').textContent = '🧾 신규 주문 발주로 옮기기' + (p.ord.length ? ' — ' + p.ord.length + '건' : ''); $('go-move').disabled = busy || !p.ord.length; }
 
   /* 「판매가 일괄 수정」 양식 한 장 읽기 → {zip,path,xml,by:{상품no:{r,code,n,list,sell,tier,wt}}} */
   async function readSheet(buf) {
@@ -138,14 +147,30 @@
     S.m = match(S.orders, S.inv, S.used, namesOf);
     S.orders.forEach(function (o) {
       var r = S.m[o.id]; if (r.why) return;
-      if (o.os !== 'OS002' || (o.ds !== 'OSD001' && o.ds !== 'OSD002') || (o.cs !== 'OCS001' && o.cs !== 'OCS008')) S.m[o.id] = { why: '취소·보류 상태라 넣지 않습니다' };
+      if (!live(o)) S.m[o.id] = { why: '취소·보류 상태라 넣지 않습니다' };
       else if (o.wt) S.m[o.id] = { why: '출고중량을 넣어야 하는 상품입니다. 식봄에서 직접 해 주세요' };
       else if (!/^\d{10,14}$/.test(r.trk)) S.m[o.id] = { why: '송장번호 자릿수가 이상합니다 (' + r.trk + ')' };
     });
   }
+  var live = function (o) { return o.os === 'OS002' && (o.ds === 'OSD001' || o.ds === 'OSD002') && (o.cs === 'OCS001' || o.cs === 'OCS008'); };
+  function ourName(o) { var a = namesOf(o); return a[1] || a[2] || a[0]; }
+  /* 옮길 주문 — 송장이 안 잡힌 살아 있는 주문. 재고 0·이미 발주확인·운송장이 애매한 건 체크를 풀어 둔다 */
+  function drawOrd(L) {
+    var nw = L.filter(function (o) { return o.ds === 'OSD001'; }).length;
+    var h = '<h3>🧾 발주 넣을 신규 주문 ' + nw + '건' + (L.length > nw ? ' · 발주확인 끝난 주문 ' + (L.length - nw) + '건' : '') + '</h3>';
+    if (!L.length) return h;
+    return h + '<div class="tbl"><table><thead><tr><th>받는 분 / 상품</th><th>주문</th><th>수량</th><th>배송 요청</th></tr></thead><tbody>' + L.map(function (o) {
+      var st = stockOf(ourName(o)), note = [];
+      if (o.ds === 'OSD002') note.push('이미 발주확인된 주문입니다. 발주에 안 들어갔을 때만 체크해 주세요');
+      if (st === 'zero' || st === 'gone') note.push('재고 0 — 수량을 늘린 뒤 체크해 주세요');
+      if (S.m[o.id].why !== NOTRK) note.push(S.m[o.id].why);
+      return '<tr><td><label><input type="checkbox" data-go="ord" value="' + esc(o.id) + '"' + (note.length ? '' : ' checked') + '> <b>' + esc(o.nm) + '</b> · ' + esc(ourName(o)) + '</label>' + note.map(function (t) { return '<span class="ours neg">' + esc(t) + '</span>'; }).join('') + '</td><td>' + esc(o.at.slice(5, 16)) + '</td><td class="num">' + o.q + '</td><td>' + esc(o.msg || '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  }
   function draw() {
-    var ok = S.orders.filter(function (o) { return !S.m[o.id].why; }), no = S.orders.filter(function (o) { return S.m[o.id].why; });
-    var h = '<h3>🚚 송장 넣을 주문 ' + ok.length + '건</h3>';
+    var mv = S.orders.filter(function (o) { return S.m[o.id].why && live(o); });
+    var ok = S.orders.filter(function (o) { return !S.m[o.id].why; }), no = S.orders.filter(function (o) { return S.m[o.id].why && !live(o); });
+    var h = drawOrd(mv) + '<h3>🚚 송장 넣을 주문 ' + ok.length + '건</h3>';
     if (ok.length) h += '<div class="tbl"><table><thead><tr><th>받는 분 / 상품</th><th>주문일</th><th>수량</th><th>송장</th></tr></thead><tbody>' + ok.map(function (o) {
       var r = S.m[o.id];
       return '<tr><td><label><input type="checkbox" data-go="ship" value="' + esc(o.id) + '" checked> <b>' + esc(o.nm) + '</b> · ' + esc(o.n) + '</label></td><td>' + esc(o.at.slice(5, 10)) + '</td><td class="num">' + o.q + '</td><td>' + esc(r.cour) + ' ' + esc(r.trk) + (r.split ? '<span class="ours">' + r.split + '개로 나뉘어 나감, 첫 송장</span>' : '') + (o.ds === 'OSD001' ? '<span class="ours">발주확인도 같이 합니다</span>' : '') + '</td></tr>';
@@ -198,7 +223,7 @@
       useMc(two[1]);
       var sy = ''; try { await syncLive(N.goods); } catch (e) { sy = ' ⚠️ 마진표는 못 바꿨습니다: ' + e.message; }
       S = N; plan(); draw();
-      say((S.stop.length || S.price.length || S.orders.some(function (o) { return !S.m[o.id].why; }) ? '확인했습니다. 목록을 보고 [② 실행]을 눌러 주세요. 식봄은 아직 하나도 바뀌지 않았습니다.' : '확인했습니다. 지금 식봄에 넣을 것이 없습니다.') + (sy || ' 마진표는 지금 식봄 값과 원가로 맞췄습니다.'), sy);
+      say((S.stop.length || S.price.length || S.orders.some(function (o) { return !S.m[o.id].why || live(o); }) ? '확인했습니다. 목록을 보고 버튼을 눌러 주세요. 식봄은 아직 하나도 바뀌지 않았습니다.' : '확인했습니다. 지금 식봄에 넣을 것이 없습니다.') + (sy || ' 마진표는 지금 식봄 값과 원가로 맞췄습니다.'), sy);
     } catch (e) { S = null; $('go-list').innerHTML = ''; say(e.message, 1); }
     lock(false); runLabel();
   }
@@ -255,6 +280,51 @@
     lock(false); runLabel();
     if (!bad.length && W && !W.closed) W.close();
   }
+  /* 🧾 카탈로그 «대신 발주» 칸으로. order.js 의 임시저장 자리(order_draft_v1·order_for_v1)를 그대로 쓴다 — order.js 는 안 고친다 */
+  var DK = 'order_draft_v1', FK = 'order_for_v1';
+  function draftNow() { var j = []; try { j = JSON.parse(localStorage.getItem(DK) || '[]') || []; } catch (e) {} return j.filter(function (r) { return r && ['name', 'rcv', 'addr', 'tel'].some(function (f) { return String(r[f] || '').trim(); }); }); }
+  function putDraft(L) {
+    var t = JSON.stringify(L.map(function (o) { return toRow(o, ourName(o)); }));
+    localStorage.setItem(DK, t); localStorage.setItem(FK, JSON.stringify({ id: '', name: '식봄', addr: '', phone: '010-2455-4156' }));
+    if (localStorage.getItem(DK) !== t) throw new Error('발주 화면에 저장하지 못했습니다. 식봄은 바꾸지 않았습니다.');
+  }
+  function dropDraft() { localStorage.removeItem(DK); localStorage.removeItem(FK); }
+  async function move() {
+    if (busy || !S) return;
+    var p = picked().ord, L = S.orders.filter(function (o) { return p.indexOf(o.id) >= 0; }); if (!L.length) return;
+    if (Date.now() - S.at > 20 * 60000) { say('확인한 지 20분이 지났습니다. [① 식봄 확인]을 다시 눌러 주세요.', 1); return; }
+    var lack = L.filter(function (o) { return !o.ad || !o.nm || !o.ph || !o.q; });
+    if (lack.length) { say('주소·연락처가 안 읽힌 주문이 있어 옮기지 않았습니다: ' + lack.map(function (o) { return o.nm || o.no; }).join(', '), 1); return; }
+    var old = draftNow().length;
+    if (old) { say('카탈로그 발주 화면에 아직 안 넣은 발주 ' + old + '줄이 있어 옮기지 않았습니다. 그것부터 넣거나 [전체 지우기] 한 뒤 다시 눌러 주세요.', 1); return; }
+    var C = window.open('', 'sikbomorder');   // 누른 순간 열어야 팝업 차단에 안 걸린다
+    if (!C) { say('창이 막혔습니다. 주소창 오른쪽에서 팝업을 허용해 주세요.', 1); return; }
+    lock(true); var warn = '';
+    try {
+      putDraft(L);   // 발주 칸에 먼저 적어 두고 식봄을 누른다 — 거꾸로면 중간에 끊겼을 때 주문이 사라진다
+      var nw = L.filter(function (o) { return o.ds === 'OSD001'; });
+      if (nw.length) {
+        say('식봄 발주확인 ' + nw.length + '건 누르는 중입니다…');
+        var err = ''; try { await ask(FS, 'check', { ids: nw.map(function (o) { return o.id; }) }); } catch (e) { err = e.message; }
+        // 식봄이 뭐라고 답했든 다시 읽어서 정한다
+        var now = null; try { now = {}; (await ask(FS, 'orders')).rows.forEach(function (x) { now[x.id] = x; }); } catch (e) { now = null; }
+        if (!now) warn = '발주확인이 됐는지 다시 읽지 못했습니다. 식봄 발송 관리에서 확인해 주세요.' + (err ? ' (' + err + ')' : '');
+        else {
+          var miss = nw.filter(function (o) { return !now[o.id] || now[o.id].ds !== 'OSD002'; });
+          nw.forEach(function (o) { if (now[o.id]) { o.ds = now[o.id].ds; o.cs = now[o.id].cs; o.os = now[o.id].os; } });
+          if (miss.length) {
+            L = L.filter(function (o) { return miss.indexOf(o) < 0; });
+            warn = '발주확인이 안 돼 옮기지 않은 주문: ' + miss.map(function (o) { return o.nm; }).join(', ') + (err ? ' — ' + err : '');
+            if (L.length) putDraft(L); else { dropDraft(); C.close(); draw(); say('⚠️ ' + warn, 1); lock(false); runLabel(); return; }
+          }
+        }
+      }
+      C.location.href = 'catalog.html?sikbom=' + Date.now() + '#order';
+      draw(); say((warn ? '⚠️ ' : '✅ ') + L.length + '건을 카탈로그 발주 화면에 옮겼습니다. 열린 화면에서 확인하고 [📤 발주 넣고 당일 시트로 바로 보내기]를 눌러 주세요.' + (warn ? ' ' + warn : ' 식봄 발주확인도 됐습니다.'), warn);
+    } catch (e) { try { C.close(); } catch (x) {} say(e.message, 1); }
+    lock(false); runLabel();
+  }
+  $('go-move').addEventListener('click', move);
   root.__goTest = { plan: function () { return S && S.price; }, file: priceFile };   // 파일 검사(pcheck)까지만 시험할 때 쓴다
   $('go-scan').addEventListener('click', scan);
   $('go-run').addEventListener('click', run);

@@ -49,10 +49,15 @@
 
   /* 머리글 이름으로 칸을 찾는다 — 식봄이 칸 순서를 바꾸면 엉뚱한 칸을 읽지 않고 멈추게 */
   function colsOf(table, names) {
-    var h = Array.prototype.map.call(table.querySelectorAll('thead th'), function (x) { return x.textContent.replace(/\s+/g, ''); });
+    var h = [], sq = function (x) { return x.textContent.replace(/\s+/g, ''); };
+    // 한 칸이 여러 칸으로 나뉜 머리글(식봄쿠폰·판매자쿠폰)은 나뉜 수만큼 자리를 센다 — 안 세면 그 뒤 칸이 밀린다
+    Array.prototype.forEach.call(table.querySelectorAll('thead tr:first-child > *'), function (x) { h.push(sq(x)); for (var s = 1; s < (x.colSpan || 1); s++) h.push(''); });
+    var w = table.querySelector('tbody tr') ? table.querySelector('tbody tr').children.length : h.length;
+    if (w !== h.length) throw new Error('식봄 화면이 바뀌었습니다 (칸 수 ' + h.length + '/' + w + '). 아무것도 바꾸지 않았습니다.');
     var o = {};
     Object.keys(names).forEach(function (k) {
       var i = h.indexOf(names[k]);
+      if (i < 0) i = h.findIndex(function (x) { return x.indexOf(names[k]) === 0; });
       if (i < 0) throw new Error('식봄 화면이 바뀌었습니다 («' + names[k] + '» 칸 없음). 아무것도 바꾸지 않았습니다.');
       o[k] = i;
     });
@@ -89,10 +94,11 @@
     var d = await page('/vendor/order/list/send'), tot = total(d);
     var o = Array.prototype.slice.call(d.querySelectorAll('td input[name=order_goods_id]'));
     if (!o.length) { if (tot) throw new Error('식봄 주문을 읽지 못했습니다.'); return { total: 0, rows: [] }; }
-    var C = colsOf(o[0].closest('table'), { at: '주문일시', no: '상품주문번호', nm: '받는사람', ph: '배송지연락처', n: '상품명', code: '상품코드', q: '수량' });
+    var C = colsOf(o[0].closest('table'), { at: '주문일시', no: '상품주문번호', nm: '받는사람', ph: '배송지연락처', n: '상품명', code: '상품코드', q: '수량', zip: '우편번호', ad: '배송지', m1: '배송위치', m2: '배송출입정보', m3: '배송요청사항' });
     return { total: tot, rows: o.map(function (x) {
       var c = x.closest('tr').children;
-      return { id: x.value, os: x.getAttribute('order_status'), ds: x.getAttribute('order_delivery_status'), cs: x.getAttribute('order_claim_status'),
+      var memo = [C.m1, C.m2, C.m3].map(function (i) { return txt(c[i]); }).filter(function (s, i, a) { return s && s !== '-' && a.indexOf(s) === i; }).join(' ');
+      return { zip: txt(c[C.zip]).replace(/\D/g, ''), ad: txt(c[C.ad]), msg: memo, id: x.value, os: x.getAttribute('order_status'), ds: x.getAttribute('order_delivery_status'), cs: x.getAttribute('order_claim_status'),
         wt: x.getAttribute('data-weight_diff_refund_yn') === 'y', at: txt(c[C.at]), no: txt(c[C.no]), nm: txt(c[C.nm]), ph: txt(c[C.ph]), n: txt(c[C.n]), code: txt(c[C.code]), q: num(txt(c[C.q])) };
     }) };
   }
