@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-18c';
+  var QTYB_VER = '2026-12-21a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4565,7 +4565,7 @@
     String(m).split('\n').forEach(function (ln) {
       var x = ln.match(/^\s*·\s*(.+?)\s*\[([^\]]*)\]\s*잡은 수량\s*(-?\d+)\s*\/\s*오늘 이미\s*(-?\d+)\s*\+\s*이번\s*(-?\d+)\s*=\s*(-?\d+)\s*\((-?\d+)개 초과\)/);
       /* «[품절칸] 초대왕 생대구» 머리표 떼기 — 붙은 채로 재고 없음 보내면 당일에서 못 찾는다(12-08) */
-      if (x) out.push({ item: x[1].replace(/^(\s*\[[^\]]*\]\s*)+/, ''), co: x[2], got: +x[3], sent: +x[4], add: +x[5], excess: +x[7] });
+      if (x) out.push({ item: x[1].replace(/^(\s*\[[^\]]*\]\s*)+/, '').replace(/^\s*\(제주\)\s*/, ''), co: x[2], got: +x[3], sent: +x[4], add: +x[5], excess: +x[7] });
     });
     return out;
   }
@@ -4578,7 +4578,7 @@
     var hit = 0;
     var ok = ls.slice(1).every(function (x) {
       if (/^계속 진행할까요\?$/.test(x)) return true;
-      if (/^\d+행:\s*활 홍가리비(\s+\S+)?\s*은\(는\)\s*소분 표기가 없으면/.test(x)) { hit++; return true; }
+      if (/^\d+행:\s*(?:\(제주\)\s*)?활 홍가리비(\s+\S+)?\s*은\(는\)\s*소분 표기가 없으면/.test(x)) { hit++; return true; }
       return false;
     });
     if (!ok || !hit) return false;
@@ -5056,15 +5056,15 @@
       var keys = rows.map(function (r) { return r.k; });
       var before = '재고 없음 이동까지 끝(' + (n.out || 0) + '줄)';
       return afGate('발주 웹 F3 (' + keys.length + '줄)', before + ' — 당일 ' + keys.length + '줄은 발주 웹에 안 넣었습니다').then(function () {
-        /* 🏝 12-10 홍팀장 «제주 주소는 주소 앞에 (제주) 넣고» — 발주 웹이 제주 주소를 F3 에서 막는다(1210 에스에이치리테일 애월읍 줄 하나로 37줄 정지).
-           발주 웹에 붙여넣는 글자만 바꾼다. keys(당일 줄 열쇠)는 그대로 둬야 오늘 탭 이동이 줄을 찾는다. 주소 = E:N 의 8번째 칸 */
+        /* 🏝 제주로 가는 줄은 **상품명 앞에** «(제주) » (12-21 홍팀장 「주소 앞이 아니라 상품명 앞에 (제주)」 — 12-10 에 주소 앞으로 잘못 넣었던 것 바로잡음) — 발주 웹이 제주 주소를 F3 에서 막는다(1210 에스에이치리테일 애월읍 줄 하나로 37줄 정지).
+           발주 웹에 붙여넣는 글자만 바꾼다. keys(당일 줄 열쇠)는 그대로 둬야 오늘 탭 이동이 줄을 찾는다. 주소 = E:N 의 8번째 칸, 상품명 = 6번째 칸. 합포장 줄은 맨 앞에 한 번만. */
         var jeju = 0;
         var tsv = keys.map(function (k) {
           var c = k.split('\t');
-          if (c.length > 7 && /제주/.test(c[7]) && !/^\s*\(제주\)/.test(c[7])) { c[7] = '(제주) ' + c[7].trim(); jeju++; }
+          if (c.length > 7 && /제주특별자치도|제주도|제주시|서귀포시|^\s*(?:[(\[]?\d{5}[)\]]?)?\s*제주/.test(c[7]) && !/^\s*\(제주\)/.test(c[5])) { c[5] = '(제주) ' + c[5].trim(); jeju++; }
           return c.join('\t');
         }).join('\n');
-        if (jeju) afSay('🏝 제주 주소 ' + jeju + '줄 앞에 (제주) 붙임');
+        if (jeju) afSay('🏝 제주 발송 ' + jeju + '줄 상품명 앞에 (제주) 붙임');
         return afWk(tsv, mode, function () {
           return afGate('발주 웹 F4 (' + keys.length + '줄)', before + ' · F3 통과 — 등록(F4)은 안 했습니다, 당일 ' + keys.length + '줄 그대로');
         }, overOk).catch(function (e) {
