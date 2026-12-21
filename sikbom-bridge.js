@@ -97,7 +97,7 @@
     var d = await page('/vendor/order/list/delivery'), tot = total(d);
     var o = Array.prototype.slice.call(d.querySelectorAll('td input[name=order_goods_id]'));
     if (!o.length) { if (tot) throw new Error('식봄 배송 관리를 읽지 못했습니다.'); return { total: 0, rows: [] }; }
-    var C = colsOf(o[0].closest('table'), { trk: '송장번호', n: '상품명', code: '상품코드', nm: '받는사람', ph: '배송지연락처', q: '수량', at: '주문일시' });
+    var C = colsOf(o[0].closest('table'), { trk: '송장번호', n: '상품명', code: '상품코드', nm: '받는사람', ph: '배송지연락처', q: '수량', at: '결제일시' });
     return { total: tot, rows: o.map(function (x) {
       var c = x.closest('tr').children, i = c[C.trk].querySelector('input');
       return { id: x.value, trk: String(i ? i.value : txt(c[C.trk])).replace(/\D/g, ''), n: txt(c[C.n]), code: txt(c[C.code]), nm: txt(c[C.nm]), ph: txt(c[C.ph]), q: num(txt(c[C.q])), at: txt(c[C.at]) };
