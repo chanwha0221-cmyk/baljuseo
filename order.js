@@ -575,14 +575,60 @@ function blockTag(p){
   return (typeof isExc === 'function' && isExc(p.name) && !vonlyOpen(p.name)) ? '🚫 예외' : '🚫 재고 없음';
 }
 
+/* 🚫 업체 화면의 «품절이라 못 넣는 상품» 목록 (2026-12-21 홍팀장 「품절상품 발주할 때도 나오게 해, 업체들」).
+   여태 후보·직접 찾기에서 통째로 빼서, 업체가 품절 상품을 찾으면 «없는 상품» 으로 읽고 엉뚱한 상품을 골랐다.
+   → 이름 옆에 품절이라고 적어 보여만 준다. **누를 수 없는 칸**이다 — 누르게 해 놓고 막는 건 함정이다(09-01).
+   재고 없음·금일 판매 완료·품절로 목록에서 빠진 상시(p.gone) + 장기 미입고(STALEGONE). 역마진 보류는 안 나온다.
+   마스터는 예전처럼 눌러서 넣는다(pickable) → 여기선 빈 목록. */
+function soldList(){
+  if(amMaster()) return [];
+  const out = (typeof ALL !== 'undefined' ? ALL : []).filter(p => p && zeroNow(p) && !(typeof isExc === 'function' && isExc(p.name)));
+  const have = new Set(out.map(p => pkey(p.name)));
+  if(typeof STALEGONE !== 'undefined') STALEGONE.forEach((n, k) => {
+    if(have.has(k) || vonlyOpen(n)) return;
+    const g = goneInfo(n) || {};
+    if(typeof HIDE_WH !== 'undefined' && HIDE_WH.has(g.wh)) return;
+    out.push({name:n, group:g.wh || '', stale:g});
+  });
+  return out;
+}
+function soldWhy(p){
+  if(p.stale) return '🚫 ' + goneMsg(p.stale);
+  if(p.gone) return '🚫 품절';
+  if(typeof DAYDONE !== 'undefined' && DAYDONE.has(pkey(p.name))) return '🌇 금일 판매 완료';
+  return '🚫 재고 없음';
+}
+function soldBtn(p){
+  const im = imgOf(p), pz = priceText(p);
+  return '<div class="ordcd sold" aria-disabled="true">'
+    + (im ? '<img src="' + esc(im) + '" alt="">' : '<img src="" alt="" style="visibility:hidden">')
+    + '<span><span class="nm">' + esc(p.name) + '</span>'
+    + (pz ? '<span class="pz">' + esc(pz) + '</span>' : '')
+    + '<span class="wh soldwhy">' + esc(soldWhy(p)) + '</span>'
+    + (whOf(p) ? '<span class="wh">📦 ' + esc(whOf(p)) + '</span>' : '') + '</span></div>';
+}
+const soldBlock = list => list.length ? '<div class="ordask">🚫 지금 발주가 안 되는 상품입니다 — 재입고·수량 문의: ' + TEL_HELP + '</div>'
+  + '<div class="ordcand">' + list.map(soldBtn).join('') + '</div>' : '';
+/* 후보 자리의 품절 상품 — 지금 파는 후보보다 더 비슷하거나 똑같이 비슷할 때만, 셋까지 */
+function soldCands(raw){
+  const a = stripAge(stripBone(stripTailX(raw) || S(raw))).replace(TAIL_MULT_RE, '').trim();
+  // 무게만 같은 것(1.5kg ↔ 1.5kg)은 비슷한 게 아니다 — 이름 글자가 겹쳐야 한다
+  const t = pkey(a), words = S(a).split(/[\s,/]+/).map(pkey).filter(w => w.length >= 2 && !/^\d/.test(w));
+  const like = n => { const k = pkey(n); return k.indexOf(t) >= 0 || words.some(w => k.indexOf(w) >= 0) || !!(window.SEARCHSYN && SEARCHSYN.match(n, a)); };
+  const sold = scoreList(a, soldList()).filter(x => x.sc >= 2 && like(x.p.name));
+  if(!sold.length) return [];
+  const top = scoreList(a, (typeof ALL !== 'undefined' ? ALL : []).filter(pickable)).reduce((m, x) => Math.max(m, x.sc), 0);
+  return sold.filter(x => x.sc >= top).slice(0, 3).map(x => x.p);
+}
+
 /* 후보: 참고용일 뿐이다. 점수로 자동 선택하지 않는다. */
-function candidates(raw){
+const candSort = (a, b) => b.sc - a.sc || a.p.name.length - b.p.name.length;
+function scoreList(raw, list){
   const t = pkey(raw);
   if(t.length < 2) return [];
   const toks = S(raw).split(/[\s,/]+/).filter(x => x.length >= 2).map(x => pkey(x));
   const out = [];
-  (typeof ALL !== 'undefined' ? ALL : []).forEach(p => {
-    if(!pickable(p)) return;
+  list.forEach(p => {
     const k = pkey(p.name);
     let sc = 0;
     if(k.indexOf(t) >= 0 || t.indexOf(k) >= 0) sc += 6;
@@ -594,6 +640,13 @@ function candidates(raw){
     if(t.length >= 2 && k.slice(0, 2) === t.slice(0, 2)) sc += 1;
     if(sc > 0) out.push({p, sc});
   });
+  return out.sort(candSort);
+}
+function candidates(raw){
+  const t = pkey(raw);
+  if(t.length < 2) return [];
+  const toks = S(raw).split(/[\s,/]+/).filter(x => x.length >= 2).map(x => pkey(x));
+  const out = scoreList(raw, (typeof ALL !== 'undefined' ? ALL : []).filter(pickable));
   // 👤 그 업체에게만 열어둔 물건도 후보에 올린다(다른 업체 화면에는 안 뜬다)
   offcatMine().forEach(o => {
     const k = pkey(o.name);
@@ -601,7 +654,7 @@ function candidates(raw){
     if(k.indexOf(t) >= 0 || t.indexOf(k) >= 0 || toks.some(tk => k.indexOf(tk) >= 0))
       out.push({p:{name:o.name, group:o.wh, offcat:true, vonly:true, note:o.note || ''}, sc:7});
   });
-  return out.sort((a, b) => b.sc - a.sc || a.p.name.length - b.p.name.length).slice(0, 5).map(x => x.p);
+  return out.sort(candSort).slice(0, 5).map(x => x.p);
 }
 function whOf(p){ return p ? (p.effWh || p.srcWh || p.group || '') : ''; }
 function hapLimit(name){ try{ return (typeof HAP !== 'undefined' && HAP) ? (HAP[pkey(name)] || 0) : 0; }catch(e){ return 0; } }
@@ -716,7 +769,7 @@ function checkRow(r){
       why.push(amMaster() ? (goneOf(p.name) ? '🚫 품절처리된 상품 (장기 미입고' + (goneOf(p.name).last ? ', 마지막 입고 ' + goneMd(goneOf(p.name).last) : '') + ')' : '🚫 예외로 빼놓은 상품 (오늘 판매 안 함)') : '🚫 예외로 빼놓은 상품입니다 — 오늘 판매하지 않습니다. 판매하려면 카탈로그에서 [↩ 판매 재개]를 먼저 누르세요.');
     /* 🚫 재고 없음 — 발주도 막는다 (2026-09-29 홍팀장 "0개는 발주도 막는다"). 서버(doSubmit)도 한 번 더 막는다. */
     else if(zeroNow(p))
-      why.push(amMaster() ? '🚫 재고 없음 (수량 웹 잔여 0)' : '🚫 재고 없음 — 지금 수량이 없는 상품입니다. 수량 문의: 010-2455-4156 홍찬화 팀장');
+      why.push(amMaster() ? '🚫 재고 없음 (수량 웹 잔여 0)' : p.gone ? '🚫 품절 상품입니다 — 재입고 문의: 010-2455-4156 홍찬화 팀장' : '🚫 재고 없음 — 지금 수량이 없는 상품입니다. 수량 문의: 010-2455-4156 홍찬화 팀장');
     /* 🧑‍💼 마스터(대신 발주)는 재고 없음으로 막지 않는다 (2026-11-03 홍팀장 「발주 넣을 때는 수량 신경 쓰지 말고
        일단 넣으라고 했지, 내가 보고 넣는데 왜 막냐」). 알려만 주고 그대로 넣는다 — 서버로도 승인 목록에 실어 보낸다.
        🚫 예외(오늘 판매 안 함)는 그대로 [✅ 발주 승인]을 거친다. 업체 화면은 예전대로 막는다. */
@@ -1043,6 +1096,11 @@ table.ordtbl tr.bad input{border-color:color-mix(in srgb,var(--up) 35%,transpare
 /* 🌙 color 를 안 주면 버튼은 브라우저 기본 검정 글씨 → 다크모드 폰에서 상품명이 안 보였다 (홍팀장 2026-09-02) */
 .ordcd{display:flex;gap:8px;align-items:center;border:1.5px solid var(--line);border-radius:10px;padding:6px 10px 6px 6px;background:var(--card);color:var(--ink);cursor:pointer;font-family:inherit;text-align:left;max-width:290px}
 .ordcd:hover{border-color:var(--accent)}
+.ordcd.sold{cursor:default;border-style:dashed;background:var(--chip)}
+.ordcd.sold:hover{border-color:var(--line)}
+.ordcd.sold img{opacity:.5}
+.ordcd.sold .nm,.ordcd.sold .pz{color:var(--muted)}
+.ordcd .wh.soldwhy{display:block;color:var(--up);font-weight:700}
 .ordcd img{width:40px;height:40px;border-radius:7px;object-fit:cover;background:var(--chip);flex:none}
 .ordcd .nm{font-size:12.5px;font-weight:700;line-height:1.3;letter-spacing:-.3px}
 .ordcd .pz{font-size:11.5px;color:var(--accent-d);font-weight:800;margin-top:2px}
@@ -1595,12 +1653,11 @@ function sameName(name){
   // 이름이 똑같은 줄 + 무게만 다르고 아직 상품이 안 잡힌 줄 (고르면 같이 바뀌는 범위와 똑같이 센다)
   return ROWS.filter(r => { const n = S(r.name); return pkey(n) === k || (kw && nameNoKg(n) === kw && !checkRow(r).p); }).length;
 }
-function findHits(kw){
+function findHits(kw, sold){                 // sold=true → 품절이라 못 넣는 것만 (업체 화면, 2026-12-21)
   const k = pkey(kw);
   if(k.length < 2) return [];
   const out = [];
-  (typeof ALL !== 'undefined' ? ALL : []).forEach(p => {
-    if(!pickable(p)) return;
+  (sold ? soldList() : (typeof ALL !== 'undefined' ? ALL : []).filter(pickable)).forEach(p => {
     // 🔎 별칭 사전(search-syn.js)까지 쳐서 찾는다 — '꽃게'로 쳐도 숫게·대숫게가 나온다
     if(window.SEARCHSYN ? !SEARCHSYN.match(p.name, kw) : pkey(p.name).indexOf(k) < 0) return;
     out.push(p);
@@ -1611,10 +1668,11 @@ function findHits(kw){
 function findResHtml(i){
   const kw = S(FIND[i]);
   if(pkey(kw).length < 2) return '';
-  const hits = findHits(kw);
+  const hits = findHits(kw), sold = soldBlock(findHits(kw, true));
+  if(!hits.length && sold) return '<div class="ordask">「' + esc(kw) + '」 — 지금 발주할 수 있는 상품이 없습니다.</div>' + sold;
   if(!hits.length) return '<div class="ordask">「' + esc(kw) + '」 로 찾은 상품이 없습니다 — 글자를 줄여서 다시 쳐보세요(예: 오징어). 그래도 없으면 ' + TEL_HELP + ' 으로 문의해 주세요.</div>';
   return '<div class="ordfindn">' + hits.length + '건 찾았습니다 — 눌러서 넣으세요</div>'
-    + '<div class="ordcand">' + hits.map(p => candBtn(p, i)).join('') + '</div>';
+    + '<div class="ordcand">' + hits.map(p => candBtn(p, i)).join('') + '</div>' + sold;
 }
 function findBox(i){
   return '<div class="ordfind">'
@@ -1696,6 +1754,7 @@ function rowHtml(r, i){
       }else{
         h += '<div class="ordask">비슷한 상품을 찾지 못했습니다 — 아래에서 직접 찾아보세요.</div>';
       }
+      h += soldBlock(soldCands(r.name));   // 🚫 찾던 게 품절이면 그렇다고 말해 준다 (누를 수는 없음)
       h += findBox(i);
     }
     h += '</td></tr>';
