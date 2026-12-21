@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-21d';
+  var QTYB_VER = '2026-12-21e';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -2032,6 +2032,7 @@
               each.forEach(function (q) { if (q <= rem) { rem -= q; fit += q; } });
               can = fit;
             }
+            var held = dayHold(k); if (held) can = 0;          // ✋ 오늘 보류 — 안 올리고, 대기·증량도 더 안 건다
             var w = WAIT[k], m = MORE[k];
             var wq = (w && w.pend) ? w.qty : 0, mq = (m && m.pend) ? m.qty : 0;
             /* 🔴 부족분 = 재고 없음 − 올릴 수 − «줄이 안 쪼개져 못 올렸을 뿐 이미 잡아 둔 여유» (2026-12-17 홍팀장 연안 손질 암꽃게).
@@ -2041,7 +2042,8 @@
             /* 마감까지 1시간도 안 남았으면 대기로는 못 받는다고 본다 → 증량요청 (홍팀장 2026-09-29 뒷고기모듬 12시 마감) */
             var soon = cut != null && !late && (cut - nowH) <= 1;
             var refused = !!(m && m.no && !m.pend);
-            if (late) chk = '⏰ 마감(' + cut + '시) 지남 — 오늘 못 나감';
+            if (held) chk = '✋ 오늘 보류 — 손으로 뺀 상품, 내일 다시 봄';
+            else if (late) chk = '⏰ 마감(' + cut + '시) 지남 — 오늘 못 나감';
             else if (gap <= 0) chk = '올리면 끝' + (fam && can > spare + (+left || 0) ? ' · ⚖️ 다른 중량으로 잡음' : '');
             else if (!idx) { chk = '수량 웹에서 못 찾음 — 이름 확인'; bad = true; }
             /* 🔴 잔여가 남은 줄은 수량 웹이 증량요청을 거절한다(「잔여가 남아 있으면 증량요청을 못 건다」 — 급냉 갑오징어
@@ -3119,6 +3121,9 @@
      시트엔 «12kg» 로 적혀 6kg 줄 나감에 안 잡히는 경우처럼, 시트로는 못 세는 «실제로 쓴 수량» 을 사람이 적는다.
      기준 날짜 탭(📅)마다 따로 이 브라우저에 저장 — 수량 점검·당일 대조(judge)·재고 없음 검토가 전부 이 값을 «나감» 으로 쓴다. */
   var OFKEY = 'qtybOutFix';
+  /* ✋ 오늘만 «재고 없음 → 당일» 로 안 올릴 상품 (2026-12-21 홍팀장 소머리 반두 — 업체가 재고 없다고 해 손으로 뺐는데
+        잡아 둔 여유가 남아 자동이 30분마다 다시 올릴 참이었다). 날짜가 바뀌면 저절로 풀린다. {day:'12-21', keys:{상품키:1}} */
+  function dayHold(k) { try { var h = JSON.parse(localStorage.getItem('qtybDayHold') || '{}') || {}; return h.day === todayMDk() && !!(h.keys && h.keys[k]); } catch (e) { return false; } }
   function outFixAll() { try { return JSON.parse(localStorage.getItem(OFKEY) || '{}') || {}; } catch (e) { return {}; } }
   function outFix(k) { var a = outFixAll()[dayTab()] || {}; return (a[k] == null) ? null : +a[k]; }
   function outFixSet(k, n) {
