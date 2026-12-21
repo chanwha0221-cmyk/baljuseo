@@ -88,6 +88,7 @@
     <button class="tab active" type="button" data-sec="compose">✉️ 메일 작성</button>
     <!-- 🎯 발굴 명단 탭 삭제 (2026-11-19 홍팀장). 화면(sec-balgul)·코드는 남김 — bgToMail 을 몰 탭이 같이 쓴다 -->
     <span id="bg-tabn" hidden></span>
+    <button class="tab" type="button" data-sec="lo12">🛍 롯데ON</button>
     <button class="tab" type="button" data-sec="td">💬 톡딜</button>
     <button class="tab" type="button" data-sec="el2">🔟 11번가</button>
     <button class="tab" type="button" data-sec="pd">🍱 팔도감</button>
@@ -1757,7 +1758,7 @@ async function copyPreview(){
 /* ══ 📑 섹션 탭 ═══════════════════════════════════════════════════════════
    홍팀장 2026-10-29: 「메일 보낸 히스토리는 탭 하나 더 만들어서 안 보이게 만들어도 되니까
    발굴명단에서 업체 선택하면 바로 메일링 할 수 있게」 */
-const SECS={compose:['sec-compose'], el2:['sec-onnuri'], td:['sec-onnuri'], pd:['sec-onnuri'], hist:['sec-hist']};   // 🎯 balgul 탭 삭제(11-19) · 옛 몰 5개 삭제(12-11)
+const SECS={compose:['sec-compose'], lo12:['sec-onnuri'], el2:['sec-onnuri'], td:['sec-onnuri'], pd:['sec-onnuri'], hist:['sec-hist']};   // 🎯 balgul 탭 삭제(11-19) · 옛 몰 5개 삭제(12-11)
 let SEC='compose';
 function showSec(k){
   if(!SECS[k])return;
@@ -1774,6 +1775,8 @@ function showSec(k){
 /* 🛒 몰 탭은 같은 화면을 몰만 바꿔 쓴다 (11-19 온누리마켓 추가). 새 몰 = 여기 한 줄 + 데이터 파일 + 탭 버튼 하나. */
 var ON_MALLS={
   /* el2 = 12-14 새 수집. 옛 11번가 탭(el)은 [이 탭 삭제]로 지운 설정이 남아 있어 열쇠를 새로 땄다 */
+  lo12:{file:'lotteon-sellers.js', v:'LOTTEON_SELLERS', title:'🛍 롯데ON · 수산 판매자 (2024년 이후 신고)', mall:'롯데ON', shop:n=>'https://www.lotteon.com/p/product/'+n, shopLb:'🛍 롯데ON 상품',
+    desc:'12-21 수집 43곳. 수산 검색어 26개에서 나온 판매자 397곳의 «판매자정보»를 보고 신고 2024년 이후 + 휴대폰 있는 곳만 남겼다. 상품 1,000개 이상 대량등록형, 생활용품·건강식품 위주, 다른 탭에 이미 있는 곳은 뺐다. 여러 품목을 파는 곳이 위쪽. 메일은 롯데ON 이 가려서 보여 줘 비어 있다 → [📱 카톡]. 링크를 누르면 그 업체 상품 페이지. 메모 칸 = 신고연도 · 상점명 · 전체 상품 수 · 주소'},
   td:{file:'talkdeal-sellers.js', v:'TALKDEAL_SELLERS', title:'💬 카카오 톡딜 · 수산 판매자 (2024년 이후 신고)', mall:'카카오 톡딜', shop:n=>'https://store.kakao.com/'+n, shopLb:'💬 톡딜 상품',
     desc:'모두 56곳 — 12-18 새로 34곳(맨 위) + 12-14 수집 22곳. 상품 1,000개 이상 대량등록형은 뺐다. 상호·대표번호·메일·사업자번호·신고연도 전부 톡딜 «스토어정보»에 나온 그대로. 링크를 누르면 그 업체 상품 페이지. 메모 칸 = 신고연도 · 상점명 · 주소'},
   el2:{file:'11st-sellers.js', v:'ELEVENST_SELLERS', title:'🔟 11번가 · 수산 판매자 (2024년 이후 신고)', mall:'11번가', shop:n=>'https://www.11st.co.kr/products/'+n, shopLb:'🔟 11번가 상품',
