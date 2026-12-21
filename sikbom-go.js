@@ -196,8 +196,9 @@
       useCat(two[0]);
       if (!(two[1].rows || []).some(function (r) { return r.n && Number(r.cost) > 0; })) throw new Error('masterc 원가가 비어 있습니다. masterc 에서 [📤 상시 보내기] 딸깍을 한 번 해 주세요.');
       useMc(two[1]);
+      var sy = ''; try { await syncLive(N.goods); } catch (e) { sy = ' ⚠️ 마진표는 못 바꿨습니다: ' + e.message; }
       S = N; plan(); draw();
-      say('확인했습니다. 목록을 보고 [② 실행]을 눌러 주세요. 식봄은 아직 하나도 바뀌지 않았습니다.');
+      say((S.stop.length || S.price.length || S.orders.some(function (o) { return !S.m[o.id].why; }) ? '확인했습니다. 목록을 보고 [② 실행]을 눌러 주세요. 식봄은 아직 하나도 바뀌지 않았습니다.' : '확인했습니다. 지금 식봄에 넣을 것이 없습니다.') + (sy || ' 마진표는 지금 식봄 값과 원가로 맞췄습니다.'), sy);
     } catch (e) { S = null; $('go-list').innerHTML = ''; say(e.message, 1); }
     lock(false); runLabel();
   }
@@ -247,7 +248,7 @@
         if (pm.length) bad.push('판매가가 안 바뀐 상품 ' + pm.map(function (x) { return x.n; }).join(', '));
       }
       // 위쪽 🚫 안내와 아래 마진표도 지금 식봄 상태로
-      try { await soSync({ name: '식봄 직접 확인', rows: g }, 0, function (x) { return x.on; }, false); } catch (e) { bad.push('맨 위 안내는 못 바꿨습니다: ' + e.message); }
+      try { await syncLive(g); } catch (e) { bad.push('마진표는 못 바꿨습니다: ' + e.message); }
     } catch (e) { bad.push(e.message); }
     S = null; $('go-list').innerHTML = bad.length ? '<div class="note neg">' + bad.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>' : '';
     say((bad.length ? '⚠️ ' : '✅ ') + (res.join(' · ') || '넣은 것이 없습니다') + (bad.length ? ' — 아래를 확인해 주세요.' : '. 식봄을 다시 읽어 확인했습니다.'), bad.length);
