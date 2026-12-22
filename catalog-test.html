@@ -25,7 +25,7 @@
 ==================================================================================
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.314</title>
+<title>🧪 [테스트본] 마스터 유통 카탈로그 v23.315</title>
 <style>
 :root{--bg:#f6f7f5;--card:#fff;--ink:#18211f;--muted:#6a7671;--line:#e4e8e3;--line2:#eef1ec;
 --accent:#0f7a5a;--accent-d:#0b5f46;--soft:#e7f3ed;--up:#d64545;--down:#1f6fd6;--gold:#b7791f;--chip:#f0f2ef;
@@ -1651,8 +1651,14 @@ function excGhosts(){
 }
 async function loadExc(){
   /* 🗑 손으로 넣는 예외는 없앴다 (2026-11-19 홍팀장 「재고 없으면 수량 문의로 뜨고 소량도 안내하는데 예외가 있을 이유가 있냐 — 예외는 없애」).
-     서버 목록(excepts)은 지우지 않고 안 읽기만 한다 — 되살릴 일이 생기면 이 함수만 되돌리면 된다. */
-  EXC=new Map();
+     서버 목록(excepts)은 지우지 않고 안 읽기만 한다 — 되살릴 일이 생기면 이 함수만 되돌리면 된다.
+     🙈 2026-12-22 되살림 (홍팀장 「양태채 우리 그냥 내리자 — 카탈로그에서 아예 안 보이게」). 목록 = app_config FRESH_EXCEPT, 지금은 양태채 한 줄.
+     예전 11-03 잔여 2줄(참조기·무늬오징어)은 그날 목록에서 뺐다. 다시 보이게 = 그 목록에서 줄 지우기. */
+  if(!API||!ME||!ME.token){EXC=new Map();return;}
+  try{
+    const j=await api('excepts',{token:ME.token});
+    EXC=new Map((j.rows||[]).map(r=>[pkey(r.name),r]));
+  }catch(e){ EXC=new Map(); /* 목록을 못 받으면 가리지 않는다 */ }
 }
 async function setExc(name,on,wh,p){
   const j=await api('exceptset',{token:ME.token,name,on,wh:wh||'',p:(p==null?'':p)});
