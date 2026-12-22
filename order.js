@@ -4328,6 +4328,14 @@ document.addEventListener('click', e => {
         if(Math.abs(ratio - n) < 1e-6){ ROWS[j].qty = String(n * base); qtyMsg.push(n * base); }
         else qtyMsg.push('?');
       });
+      /* 🔢 원문 끝 개수(「…야채풀세트 3세트」)도 별칭 경로(applyAlias)와 똑같이 막고 묻는다 (2026-12-22 대상수산 정광춘 —
+         2세트 줄은 별칭이 있어 물어봤는데, 별칭 없던 3세트 줄은 손으로 고르자 조용히 1개로 나갔다. 홍팀장 「3개짜리는 왜 1개로 치환되냐」).
+         바꾸기 **전** 원문으로 센다 — 이름을 바꾸면 「3세트」 글자가 사라진다. */
+      hit.forEach(j => {
+        const cn = cntOf(S(ROWS[j]._raw) || S(ROWS[j].name));
+        if(cn.n > 1 && cntOf(nm).n !== cn.n){ ROWS[j]._cnt = cn.n; ROWS[j]._cntU = cn.u; }
+        if(!S(ROWS[j]._raw)) ROWS[j]._raw = S(ROWS[j].name);   // 원문을 들고 있어야 아래 묻는 칸이 원문을 보여준다
+      });
       // 🐟 업체가 적어 온 삭힘정도는 상품을 바꿔도 살린다 — 여기서 날아가던 것이었다 (홍팀장 2026-09-02)
       hit.forEach(j => {
         // 🦴 (뼈,머리 포함) 도 같은 식으로 살린다 — 카드에서 「뼈·머리 포함」을 골랐거나 원래 적혀 있었으면
