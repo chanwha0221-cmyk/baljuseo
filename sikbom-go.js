@@ -3,7 +3,8 @@
    식봄·그룹웨어는 다른 사이트라 «sikbomgo» 창을 열고 그 창의 다리(sikbom-bridge.js, 확장이 꽂음)에 부탁한다.
    🧾 [발주로 옮기기] = 체크한 신규 주문을 카탈로그 🧾 대신 발주(식봄) 칸에 채우고 식봄 «발주확인»까지 (2026-12-21 홍팀장 「카탈로그 발주로 옮기기 버튼도」).
       발주를 넣는 건 그 화면에서 사람이 한다. 발주확인이 안 된 주문은 옮기지 않는다. 재고 0 은 체크를 풀어 둔다.
-   🔴 저절로 도는 일은 없다. 다시 판매중으로 켜기는 여기 없다. 판매가는 올리기만 한다 — 셈은 마진판과 같은 newPrice·rateMin. */
+   ↩️ 다시 판매중으로 켜기도 여기서 한다(2026-12-22 홍팀장 «왜 다시 열기는 없어») — 기준은 아래 빨간 칸과 같은 canReopen.
+   🔴 저절로 도는 일은 없다. 판매가는 올리기만 한다 — 셈은 마진판과 같은 newPrice·rateMin. */
 (function (root) {
   var K = function (s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); };
   var D = function (s) { return String(s || '').replace(/\D/g, ''); };
@@ -91,11 +92,11 @@
     return [o.n, to, r ? r.ours : ''];
   }
   function picked() {
-    var v = { ord: [], ship: [], stop: [], price: [], n: 0 };
+    var v = { ord: [], ship: [], stop: [], back: [], price: [], n: 0 };
     document.querySelectorAll('#go-list input[data-go]:checked, #od-list input[data-go]:checked').forEach(function (i) { v[i.getAttribute('data-go')].push(i.value); });
-    v.n = v.ship.length + v.stop.length + v.price.length; return v;
+    v.n = v.ship.length + v.stop.length + v.back.length + v.price.length; return v;
   }
-  function runLabel() { var p = picked(); $('go-run').textContent = '② 실행' + (p.n ? ' — 송장 ' + p.ship.length + '건 · 판매중지 ' + p.stop.length + '개 · 판매가 ' + p.price.length + '개' : S && !busy ? ' — 할 일 없음' : ''); $('go-run').disabled = busy || !p.n;
+  function runLabel() { var p = picked(); $('go-run').textContent = '② 실행' + (p.n ? ' — 송장 ' + p.ship.length + '건 · 판매중지 ' + p.stop.length + '개 · 다시 열기 ' + p.back.length + '개 · 판매가 ' + p.price.length + '개' : S && !busy ? ' — 할 일 없음' : ''); $('go-run').disabled = busy || !p.n;
     $('go-move').textContent = '② 발주로 옮기기' + (p.ord.length ? ' — ' + p.ord.length + '건' : O && !busy ? ' — 옮길 주문 없음' : ''); $('go-move').disabled = busy || !p.ord.length; }
 
   /* 「판매가 일괄 수정」 양식 한 장 읽기 → {zip,path,xml,by:{상품no:{r,code,n,list,sell,tier,wt}}} */
@@ -142,6 +143,9 @@
     var few = Object.keys(STK.list).length < 100;   // 재고 자료가 덜 온 날 멀쩡한 상품을 내리지 않게
     var on = S.goods.filter(function (g) { return g.on === 'y'; });
     S.stop = on.map(function (g) { return Object.assign({ stock: stockOf(MAP[g.code] || MAP[g.n] || g.n) }, g); }).filter(function (g) { return g.stock === 'zero' || g.stock === 'gone'; });
+    /* ↩️ 다시 열 상품 (2026-12-22) — 아래 빨간 칸 «다시 열어도 됩니다» 와 같은 기준(canReopen: 재고 있음 + 잔여 30 초과) */
+    S.back = few ? [] : S.goods.filter(function (g) { var nm = MAP[g.code] || MAP[g.n] || g.n; return g.on !== 'y' && typeof canReopen === 'function' && canReopen(nm); })
+      .map(function (g) { var nm = MAP[g.code] || MAP[g.n] || g.n; return Object.assign({ rem: typeof remainOf === 'function' ? remainOf(nm) : -1 }, g); });
     pricePlan(on);
     S.many = few || S.stop.length > Math.max(15, on.length * 0.2);
     S.m = match(S.orders, S.inv, S.used, namesOf);
@@ -183,6 +187,11 @@
     h += S.stop.map(function (g) {
       var bar = g.adm === 'n' ? '식봄이 막아 둔 상품' : g.eg ? '행사 상품이라 식봄에서 직접' : '';
       return '<div><label><input type="checkbox" data-go="stop" value="' + esc(g.id) + '"' + (bar ? ' disabled data-bar="1"' : S.many ? '' : ' checked') + '> <b>' + esc(g.n) + '</b> — ' + (g.stock === 'zero' ? '재고 0' : 'masterc 상품리스트에 없음(품절·단종)') + (bar ? ' · ' + bar : '') + '</label></div>';
+    }).join('');
+    h += '<h3>↩️ 다시 열 상품 ' + S.back.length + '개</h3>';
+    h += S.back.map(function (g) {
+      var bar = g.adm === 'n' ? '식봄이 막아 둔 상품' : g.eg ? '행사 상품이라 식봄에서 직접' : '';
+      return '<div><label><input type="checkbox" data-go="back" value="' + esc(g.id) + '"' + (bar ? ' disabled data-bar="1"' : ' checked') + '> <b>' + esc(g.n) + '</b> — 판매중지인데 재고 있음 (잔여 ' + g.rem + ')' + (bar ? ' · ' + bar : '') + '</label></div>';
     }).join('');
     h += '<h3>💰 판매가 올릴 상품 ' + S.price.length + '개</h3>';
     if (S.price.length) {
@@ -243,7 +252,7 @@
       useMc(two[1]);
       var sy = ''; try { await syncLive(N.goods); } catch (e) { sy = ' ⚠️ 마진표는 못 바꿨습니다: ' + e.message; }
       S = N; plan(); draw();
-      say((S.stop.length || S.price.length || S.orders.some(function (o) { return !S.m[o.id].why; }) ? '확인했습니다. 목록을 보고 [② 실행]을 눌러 주세요. 식봄은 아직 하나도 바뀌지 않았습니다.' : '✅ 확인했습니다. 송장·품절·판매가 모두 지금 할 일이 없습니다.') + (sy || ' 마진표는 지금 식봄 값과 원가로 맞췄습니다.'), sy);
+      say((S.stop.length || S.back.length || S.price.length || S.orders.some(function (o) { return !S.m[o.id].why; }) ? '확인했습니다. 목록을 보고 [② 실행]을 눌러 주세요. 식봄은 아직 하나도 바뀌지 않았습니다.' : '✅ 확인했습니다. 송장·품절·다시 열기·판매가 모두 지금 할 일이 없습니다.') + (sy || ' 마진표는 지금 식봄 값과 원가로 맞췄습니다.'), sy);
     } catch (e) { S = null; $('go-list').innerHTML = ''; say(e.message, 1); }
     lock(false); runLabel();
   }
@@ -272,6 +281,10 @@
         say('판매중지 ' + p.stop.length + '개 넣는 중입니다…');
         try { await ask(FS, 'stop', { ids: p.stop }); } catch (e) { bad.push('판매중지: ' + e.message); }
       }
+      if (p.back.length) {
+        say('다시 열기 ' + p.back.length + '개 넣는 중입니다…');
+        try { await ask(FS, 'start', { ids: p.back }); } catch (e) { bad.push('다시 열기: ' + e.message); }
+      }
       var pl = S.price.filter(function (x) { return p.price.indexOf(x.id) >= 0; });
       if (pl.length) {
         try {
@@ -286,6 +299,11 @@
         var left = p.stop.filter(function (i) { return st[i] && st[i].on === 'y'; });
         res.push('판매중지 ' + (p.stop.length - left.length) + '개 됨');
         if (left.length) bad.push('아직 판매중인 상품 ' + left.map(function (i) { return st[i].n; }).join(', '));
+      }
+      if (p.back.length) {
+        var shut = p.back.filter(function (i) { return !st[i] || st[i].on !== 'y'; });
+        res.push('다시 열기 ' + (p.back.length - shut.length) + '개 됨');
+        if (shut.length) bad.push('아직 판매중지인 상품 ' + shut.map(function (i) { return st[i] ? st[i].n : i; }).join(', '));
       }
       if (pl.length) {
         var pm = pl.filter(function (x) { return !st[x.id] || st[x.id].p !== x.np; });

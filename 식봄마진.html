@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>식봄 마진판 v1.29</title>
+<title>식봄 마진판 v1.30</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
 /* 🛒 식봄 마진판 (2026-11-03 홍팀장 「식봄 상품 리스트로 수수료 8% 계산했을 때 마진·마진율 볼 수 있는 사이트」)
@@ -152,7 +152,7 @@ tr.loss{background:var(--bad-soft)}
     <div id="od-list" style="display:grid;gap:8px"></div>
   </div>
   <div class="fix" id="go">
-    <h2>🛒 식봄 한 번에 — 송장 입력 · 재고 없는 상품 판매중지 · 마진 모자란 상품 판매가 올리기</h2>
+    <h2>🛒 식봄 한 번에 — 송장 입력 · 재고 없는 상품 판매중지 · 재고 생긴 상품 다시 열기 · 마진 모자란 상품 판매가 올리기</h2>
     <div class="steps">
       <button class="btn" id="go-scan">① 식봄 확인</button>
       <button class="btn" id="go-run" disabled>② 실행</button>
@@ -745,6 +745,6 @@ $('nb-out').addEventListener('click',async()=>{
 });
 boot();
 </script>
-<script src="sikbom-go.js?v=129"></script>
+<script src="sikbom-go.js?v=130"></script>
 </body>
 </html>

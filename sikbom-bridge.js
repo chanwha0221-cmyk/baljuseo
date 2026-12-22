@@ -172,6 +172,12 @@
       if (r.result_code !== '00') throw new Error(why(r));
       return a.length;
     },
+    /* ↩️ 다시 판매중 (2026-12-22 홍팀장 «한 번에 하려고 만든 건데 왜 다시 열기는 없어») — 식봄 상품관리 [판매중] 버튼과 같은 sales_y */
+    start: async function (m) {
+      var a = ids(m.ids), r = await post('/vendor/goods/glist_proc', { action: 'sales_y', goods_ids: a.join(',') });
+      if (r.result_code !== '00') throw new Error(why(r));
+      return a.length;
+    },
     check: async function (m) {
       var a = ids(m.ids); await pick(a, 'OSD001');
       var r = await post('/vendor/order/order_send_list_proc', { action: 'delivery_check', order_goods_ids: a.join(',') });
