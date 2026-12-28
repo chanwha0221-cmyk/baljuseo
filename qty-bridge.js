@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-28c';
+  var QTYB_VER = '2026-12-28e';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -5500,6 +5500,8 @@
           var un = Math.min(add, f.wait);                                              // 두 번 받지 않게 그만큼 대기를 무른다
           if (un > 0) return unN('unwait', f.waitList, un);
         });
+      /* ♾ qty 9999 이상 = «나오는 거 다 잡기» (12-28 홍팀장 소머리 반두 «그냥 나오는거 다 잡아 매일») — 잔여 뜨면 전부 잡고, 대기는 안 건다 */
+      if (x.qty >= 9999) return;
       if (m.fb !== slot && f.wait < need) {                                           // 묶음도 상품마다 남은 수만큼 건다(넘치는 건 위에서 내린다)
         m.fb = slot; stdSave();
         return qpost({ do: 'wait', tab: tab, nkey: row.key, co: row.co, qty: need })
