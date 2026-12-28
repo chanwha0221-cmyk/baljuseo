@@ -980,7 +980,7 @@ function buildOut(){
     const oAddr = (sh && S(sh.addr)) ? outAddr(biz, sh.addr) : outAddr(me.name, me.addr);
     const put = prod => {
       if(biz) ten.push([me.name || '', biz, addrNoSlash(oAddr), oTel, '', prod, g.rcv, addrNoSlash(g.addr), tel, g.msg]);
-      else    nine.push([me.name || '', addrNoSlash(outAddr(me.name, me.addr)), myTel, '', prod, g.rcv, addrNoSlash(g.addr), tel, g.msg]);
+      else    nine.push([me.name || '', addrNoSlash(outAddr(me.name, me.addr)), fTel ? (fmtTel(fTel) || fTel) : myTel, '', prod, g.rcv, addrNoSlash(g.addr), tel, g.msg]);   // 📮 업체번호 양식: 업체명 없이 번호만 적어도 그 번호
     };
     /* 📦 한 상자에 못 담는 만큼 **발주서에서부터 줄을 나눈다.**
        ① 합포장 안 되는 상품은 1개씩 (홍팀장 2026-08-28 — 참치 오마카세 한판)
@@ -1563,6 +1563,7 @@ function view(){
     +   '<div class="ordbar">'
     +     (hasEngine() ? '<button class="ordb2 pri" id="ord_conv">🔄 ' + (master ? '업체 양식 그대로 넣기' : '쓰시던 양식 그대로 넣기') + '</button>' : '')
     +     '<button class="ordb2" id="ord_tpl">📥 발주 양식 받기</button>'
+    +     '<button class="ordb2" id="ord_tpl_tel" title="업체명 옆에 업체번호 칸이 있는 양식 — 적은 번호가 주문처 연락처로 나갑니다">📥 업체번호 양식 받기</button>'
     +     '<button class="ordb2' + (master || hasEngine() ? '' : ' pri') + '" id="ord_pick">📂 파일 넣기</button>'
     +     '<input type="file" id="ord_file" accept=".csv,.tsv,.txt,.xlsx,.xls" style="display:none">'
     +     '<button class="ordb2" id="ord_paste">📋 붙여넣기</button>'
@@ -3168,6 +3169,23 @@ async function template(){
     alert('엑셀 양식을 만들지 못했습니다. 새로고침 후 다시 눌러 주세요.');
   }
 }
+/* 📮 업체번호 양식 (2026-12-28 홍팀장 — 신선천재: 송하인=고객 이름, 번호=그 업체 번호).
+   업체명 다음에 «업체번호» 칸이 하나 더 있다. 적힌 번호가 그 줄의 주문처 연락처로 그대로 나간다(비우면 예전대로 계정 번호).
+   읽는 쪽 = rowsFromCells 가 머리글의 «업체번호» 를 보고 8칸으로 읽는다. 머리글 이름 바꾸지 말 것. */
+const HEADS_TEL = ['업체명','업체번호','상품명','수량','받는분 성함','받는분 주소','받는분 연락처','배송메시지'];
+async function templateTel(){
+  const rows = [HEADS_TEL, ['홍길동상회', '010-0000-0000', '(카탈로그에 있는 상품명 그대로)', 1, '홍길동', '서울시 ○○구 ○○로 12, 101동 202호', '010-0000-0000', '부재시 경비실']];
+  try{
+    const X = await loadXlsx();
+    const ws = X.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{wch:14},{wch:16},{wch:36},{wch:6},{wch:12},{wch:40},{wch:16},{wch:20}];
+    const wb = X.utils.book_new();
+    X.utils.book_append_sheet(wb, ws, '발주양식');
+    X.writeFile(wb, '마스터유통_발주양식_업체번호.xlsx');
+  }catch(e){
+    alert('엑셀 양식을 만들지 못했습니다. 새로고침 후 다시 눌러 주세요.');
+  }
+}
 /* ══════════════════════════════════════════════════════════════════
    🔄 업체 양식 그대로 변환 (마스터 대신 발주 전용) — 홍팀장 2026-08-24
      "우리 양식이 아니라 업체에서 주는 양식으로 바로 넣을 거야.
@@ -3325,7 +3343,7 @@ const HDR_MAP = {
      예전엔 이 칸을 안 읽어 **전부 계정 하나의 번호**로 나갔고, 원비씨가 발주마다 손으로 다시 넣었다.
      → 파일에 적혀 있으면 그 번호가 그대로 나간다. 없으면 예전대로 명부·계정 번호를 쓴다. */
   otel: ['주문 연락처', '주문연락처', '주문처 연락처', '주문처연락처', '출고지 연락처', '출고지연락처', '보내는분 연락처', '보내는분연락처',
-         '송하인번호', '송하인 번호', '송하인연락처', '송하인 연락처', '송하인전화번호', '송화인번호', '송화인 번호', '송화인연락처', '송화인 연락처', '송화인전화번호', '발송인연락처', '발송인 연락처', '발송인번호', '보내는분 전화', '보내는분전화번호'],
+         '업체번호', '업체 번호', '송하인번호', '송하인 번호', '송하인연락처', '송하인 연락처', '송하인전화번호', '송화인번호', '송화인 번호', '송화인연락처', '송화인 연락처', '송화인전화번호', '발송인연락처', '발송인 연락처', '발송인번호', '보내는분 전화', '보내는분전화번호'],
   // 아래 둘은 우리 7칸에 그대로 들어가지 않고, 상품명·주소를 **거들기만** 한다
   opt : ['등록옵션명'],
   zip : ['수취인우편번호', '우편번호', '배송 우편번호']       // '수취인우편번호(2)' — 앞글자가 달라 '우편번호'로는 안 걸렸다
@@ -3726,16 +3744,21 @@ function cleanMsg(v){
    6칸으로 들어오면(업체명 생략) 첫 칸이 우리 상품일 때만 업체명이 빠진 것으로 본다 — 추측하지 않기 위해. */
 function rowsFromCells(lines){
   const out = [];
+  // 📮 머리글 2번째 칸이 «업체번호» 면 업체번호 양식(8칸) — 둘째 칸 = 그 줄 주문처 연락처
+  const telForm = (lines || []).some(raw => { const c = (raw || []).map(x => S(x).replace(/\s/g, '')); return c[1] === '업체번호' && c.indexOf('상품명') === 2; });
   lines.forEach(raw => {
     let cells = (raw || []).map(c => S(c));
     if(!cells.join('')) return;
     const joined = cells.join('');
     if(/상품명/.test(joined) && /수량/.test(joined)) return;                 // 머리글 줄
     if(/카탈로그에 있는 상품명 그대로/.test(joined)) return;                  // 양식의 예시 줄
-    if(cells.length === 6 && findProd(cells[0]).p) cells = [''].concat(cells);
+    let otel = '';
+    if(telForm){ otel = S(cells[1]); cells = [cells[0]].concat(cells.slice(2)); }
+    else if(cells.length === 6 && findProd(cells[0]).p) cells = [''].concat(cells);
     while(cells.length < 7) cells.push('');
     const r = blank();
     FIELDS.forEach((f, i) => { r[f] = S(cells[i]); });
+    if(otel) r.otel = fmtTel(otel) || otel;
     r.msg = cleanMsg(r.msg);      // 창고명·연락처가 딸려온 배송메모는 여기서 걷어낸다
     if(FIELDS.some(f => S(r[f]))) out.push(r);
   });
@@ -4062,6 +4085,7 @@ function bind(){
   on('ord_add', () => { ROWS.push(blank()); paint(); });
   on('ord_clr', () => { if(confirm('입력한 발주 내용을 전부 지울까요?')){ ROWS = [blank(), blank(), blank()]; OPEN = -1; clearFind(); paint(); } });
   on('ord_tpl', template);
+  on('ord_tpl_tel', templateTel);
   // 📂 파일 넣기 (엑셀·CSV). 같은 파일을 다시 고를 수 있게 value를 비운다.
   on('ord_pick', () => { const f = $$('ord_file'); if(f){ f.value = ''; f.click(); } });
   const fin = $$('ord_file');
