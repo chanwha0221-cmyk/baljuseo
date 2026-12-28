@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-28b';
+  var QTYB_VER = '2026-12-28c';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -5481,6 +5481,15 @@
       if (f.mine !== m.lm) { m.lm = f.mine; stdSave(); stdSend(); }
       var used = x.got + (x.grp ? stdGrpPend(x.grp) : (m.pend || 0));               // 🧺 묶음 = 같은 grp 의 못 보낸 것까지 합쳐 센다
       var need = off ? Math.max(0, x.qty - used) : stdWant(x.qty, used, f);
+      /* 🧺 묶음 대기 (12-28 홍팀장 «6종류에 내가 필요한 수량만큼 다 걸고 구해지는 대로 수량 줄이라고»)
+           상품마다 대기 = 묶음 남은 수. 어디서든 구해지면(잡음·대기로 받음) 남은 수가 줄고, 나머지 상품 대기도 그만큼 내린다. 다 채우면 대기 전부 무름.
+           줄이기는 30초에 한 번만(수량 웹이 안 받아 주면 1초마다 두드리지 않게). */
+      if (x.grp && f.wait > need && Date.now() - (m.wr || 0) > 30000) {
+        m.wr = Date.now(); stdSave();
+        var was = f.wait;
+        return (need > 0 ? qpost({ do: 'wait', tab: tab, nkey: row.key, co: row.co, qty: need }) : unN('unwait', f.waitList, f.wait))
+          .then(function () { afSay('🧺 ' + x.name + ' 대기 ' + was + ' → ' + need + ' (묶음 남은 수)'); });
+      }
       if (!need) return;
       var add = f.open && !off ? Math.min(need, f.left) : 0;
       if (add > 0)
@@ -5491,7 +5500,7 @@
           var un = Math.min(add, f.wait);                                              // 두 번 받지 않게 그만큼 대기를 무른다
           if (un > 0) return unN('unwait', f.waitList, un);
         });
-      if (!x.grp && m.fb !== slot && f.wait < need) {                                 // 🧺 묶음은 대기를 안 건다 — 여러 상품 대기가 한꺼번에 풀리면 넘친다
+      if (m.fb !== slot && f.wait < need) {                                           // 묶음도 상품마다 남은 수만큼 건다(넘치는 건 위에서 내린다)
         m.fb = slot; stdSave();
         return qpost({ do: 'wait', tab: tab, nkey: row.key, co: row.co, qty: need })
           .then(function () { afSay('📌 ' + x.name + ' 대기 ' + f.wait + ' → ' + need); });
