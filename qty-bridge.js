@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-26a';
+  var QTYB_VER = '2026-12-28a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -5441,11 +5441,12 @@
   function stdSave() { try { localStorage.setItem('qtybStd', JSON.stringify(STD.mem)); } catch (e) {} }
   function stdWant(qty, got, f) { return Math.max(0, Math.min(qty - got, qty - Math.max(0, f.mine - f.used))); }
   function stdSlot(h) { return new Date(Date.now() + 17 * 3600000).toISOString().slice(0, 10) + (h >= 6 && h < 16 ? 'd' : 'n'); }   // 16시에 다음 날로 넘어간다
+  function stdGrpPend(g) { return STD.list.reduce(function (a, y) { return a + (y.grp === g ? ((STD.mem[y.id] || {}).pend || 0) : 0); }, 0); }
   function stdLoad() {
     if (!autoTab()) { STD.list = []; return; }
     afApi('stdget').then(function (j) {
       if (!j || !j.ok) return;
-      STD.list = (j.list || []).map(function (x) { return { id: x.id, key: nk(x.n), name: x.n, qty: +x.qty, got: +x.got }; });
+      STD.list = (j.list || []).map(function (x) { return { id: x.id, key: nk(x.n), name: x.n, qty: +x.qty, got: +x.got, grp: x.grp || '' }; });
       stdSend();
     }).catch(function () {});
   }
@@ -5459,7 +5460,8 @@
     afApi('stdgot', { id: id, add: n, rid: m.rid }).then(function (j) {
       if (!j || !j.ok) throw new Error((j && j.error) || '응답 없음');
       m.pend = Math.max(0, m.pend - n); m.rid = ''; m.sendN = 0; stdSave(); ok = true;
-      STD.list.forEach(function (x) { if (x.id === id) x.got = +j.got; });
+      var me = STD.list.filter(function (x) { return x.id === id; })[0];
+      STD.list.forEach(function (x) { if (x.id === id && !x.grp) x.got = +j.got; else if (me && me.grp && x.grp === me.grp) x.got += n; });   // 🧺 묶음은 got 이 묶음 합
     }).catch(function (e) { afSay('📌 상시 잡기 알림 못 보냄 — 1분 뒤 다시 (' + (e.message || e) + ')'); })
       .then(function () { STD.sending = false; if (ok) stdSend(); });
   }
@@ -5476,7 +5478,8 @@
       if (m.lm == null) { m.lm = f.mine; stdSave(); }                                  // 처음 본 값 = 기준선
       if (f.mine > m.lm) { m.pend += f.mine - m.lm; afSay('📌 ' + x.name + ' +' + (f.mine - m.lm) + '개'); }
       if (f.mine !== m.lm) { m.lm = f.mine; stdSave(); stdSend(); }
-      var need = off ? Math.max(0, x.qty - x.got - (m.pend || 0)) : stdWant(x.qty, x.got + (m.pend || 0), f);
+      var used = x.got + (x.grp ? stdGrpPend(x.grp) : (m.pend || 0));               // 🧺 묶음 = 같은 grp 의 못 보낸 것까지 합쳐 센다
+      var need = off ? Math.max(0, x.qty - used) : stdWant(x.qty, used, f);
       if (!need) return;
       var add = f.open && !off ? Math.min(need, f.left) : 0;
       if (add > 0)
@@ -5487,7 +5490,7 @@
           var un = Math.min(add, f.wait);                                              // 두 번 받지 않게 그만큼 대기를 무른다
           if (un > 0) return unN('unwait', f.waitList, un);
         });
-      if (m.fb !== slot && f.wait < need) {
+      if (!x.grp && m.fb !== slot && f.wait < need) {                                 // 🧺 묶음은 대기를 안 건다 — 여러 상품 대기가 한꺼번에 풀리면 넘친다
         m.fb = slot; stdSave();
         return qpost({ do: 'wait', tab: tab, nkey: row.key, co: row.co, qty: need })
           .then(function () { afSay('📌 ' + x.name + ' 대기 ' + f.wait + ' → ' + need); });
