@@ -46,6 +46,7 @@ let OPEN = -1;        // 후보 목록을 펼친 행 index
    대상수산 O261211-050 최병윤 홍합+생굴). 기본 = 줄마다 따로. [발주 넣기] 때 같은 분·같은 창고 여러 줄이면 confirm 으로 묻고,
    [확인]일 때만 이 값을 잠깐 true 로 두고 buildOut 을 다시 돌린다. */
 let HAP_YES = false;
+let TELROWS = false;  // 📮 표에 업체번호(otel)가 들어온 적 있으면 업체명 칸 밑에 ☎ 업체번호 칸을 보인다 (12-28)
 
 /* 👥 대신 발주 (마스터 전용, 홍팀장 2026-08-21)
    "아직도 카톡이나 엑셀 파일로 발주 주는 업체들이 있다. 파일 바로 넣어서 발주하고,
@@ -1692,7 +1693,12 @@ function rowHtml(r, i){
     + FIELDS.map(f => '<td><input data-f="' + f + '" data-i="' + i + '" value="' + esc(r[f] || '') + '"'
         + (f === 'biz' ? ' placeholder="(비워두셔도 됩니다)"' : '')
         + (f === 'qty' ? ' inputmode="numeric"' : '')
-        + (f === 'tel' ? ' inputmode="tel"' : '') + '></td>').join('')
+        + (f === 'tel' ? ' inputmode="tel"' : '') + '>'
+        /* 📮 업체번호 (2026-12-28 홍팀장 «엑셀에 넣었는데 왜 번호 안 떠? 하는 사람 있다 — 들어간 게 보여야 해»)
+             표에 번호가 하나라도 있으면 업체명 칸 밑에 줄마다 보여 주고 고칠 수 있게 한다. 이 번호가 주문처 연락처로 나간다. */
+        + (f === 'biz' && TELROWS ? '<div style="display:flex;align-items:center;gap:3px;margin-top:3px"><span style="font-size:11px;font-weight:800;color:var(--accent-d);white-space:nowrap">☎ 업체번호</span>'
+            + '<input data-f="otel" data-i="' + i + '" value="' + esc(r.otel || '') + '" inputmode="tel" placeholder="비우면 계정 번호" style="font-size:12px;padding:2px 4px;' + (S(r.otel) ? 'background:rgba(31,111,214,.08);font-weight:700' : '') + '"></div>' : '')
+        + '</td>').join('')
     + '<td><button class="orddel" data-del="' + i + '" title="이 줄 삭제">✕</button></td></tr>';
   const askAge = c.p && needAge(c.p.name);        // 🐟 홍어 줄은 고른 뒤에도 단계를 바꿀 수 있게 계속 펼쳐 둔다
   const askBone = c.p && canBone(c.p.name);       // 🦴 민장 민물장어 줄도 뼈·머리를 고를 수 있게 펼쳐 둔다
@@ -1858,6 +1864,8 @@ async function saveShip(nm){
 function paint(){
   const b = document.getElementById('ordbody');
   if(!b) return;
+  const telN = ROWS.filter(r => FIELDS.some(f => S(r[f])) && S(r.otel)).length;
+  if(telN) TELROWS = true;          // 한 번 켜지면 이 표에선 계속 보인다(번호를 지우는 중에 칸이 사라지지 않게)
   b.innerHTML = ROWS.map((r, i) => rowHtml(r, i)).join('');
   let ok = 0, bad = 0, empty = 0;
   ROWS.forEach(r => {
@@ -1868,7 +1876,8 @@ function paint(){
   if(sum){
     sum.innerHTML = '입력 <b>' + (ok + bad) + '</b>건 · 정상 <b>' + ok + '</b>건'
       + (bad ? ' · <span class="ordbad">확인 필요 <b>' + bad + '</b>건</span>' : '')
-      + (empty ? ' · 빈 줄 ' + empty : '');
+      + (empty ? ' · 빈 줄 ' + empty : '')
+      + (telN ? ' · <span style="color:var(--accent-d);font-weight:700">☎ 업체번호 들어간 줄 <b>' + telN + '</b>건 — 그 번호가 주문처 연락처로 나갑니다</span>' : '');
   }
   paintShips();
   paintOut(ok, bad);
@@ -4083,7 +4092,7 @@ function bind(){
   if(amMaster()) bindFor();
   const on = (id, fn) => { const el = $$(id); if(el) el.onclick = fn; };
   on('ord_add', () => { ROWS.push(blank()); paint(); });
-  on('ord_clr', () => { if(confirm('입력한 발주 내용을 전부 지울까요?')){ ROWS = [blank(), blank(), blank()]; OPEN = -1; clearFind(); paint(); } });
+  on('ord_clr', () => { if(confirm('입력한 발주 내용을 전부 지울까요?')){ ROWS = [blank(), blank(), blank()]; OPEN = -1; TELROWS = false; clearFind(); paint(); } });
   on('ord_tpl', template);
   on('ord_tpl_tel', templateTel);
   // 📂 파일 넣기 (엑셀·CSV). 같은 파일을 다시 고를 수 있게 value를 비운다.
