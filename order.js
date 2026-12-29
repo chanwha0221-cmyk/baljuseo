@@ -1970,6 +1970,42 @@ function paintOut(ok, bad){
   if(rl) rl.onclick = () => { try{ localStorage.removeItem(NS + 'catalog_auth_v1'); }catch(e){} location.reload(); };
 }
 
+/* 🛒 식봄 발주를 넣은 직후 식봄 «발주확인»까지 (2026-12-29 홍팀장) — 하는 일은 sikbom-go.js 의 SIKCHK.
+   창은 누른 순간 열어야 팝업 차단에 안 걸린다. 막혔거나 실패하면 오른쪽 아래 칸의 [식봄 발주확인 누르기]로 다시. */
+function sikWin(){
+  try{
+    let w = window.open('', 'sikbomgo', 'width=1100,height=760');
+    if(w && w.opener !== window){ w.close(); w = window.open('', 'sikbomgo', 'width=1100,height=760'); }
+    return w || null;
+  }catch(e){ return null; }
+}
+function sikNote(t, kind){          // kind: '' 진행 중 / 'ok' / 'bad' (다시 누르기 단추)
+  let b = document.getElementById('sikchk');
+  if(!b){
+    b = document.createElement('div'); b.id = 'sikchk';
+    b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:99998;max-width:340px;padding:12px 14px;border-radius:10px;color:#fff;font-size:14px;line-height:1.5;box-shadow:0 4px 14px rgba(0,0,0,.3)';
+    document.body.appendChild(b);
+  }
+  b.style.background = kind === 'bad' ? '#b3261e' : kind === 'ok' ? '#1b6e3c' : '#0d6e7a';
+  b.innerHTML = '<div>🛒 ' + esc(t) + '</div>' + (kind ? '<div style="margin-top:8px;display:flex;gap:8px">'
+    + (kind === 'bad' ? '<button type="button" data-sik="go">식봄 발주확인 누르기</button>' : '') + '<button type="button" data-sik="x">닫기</button></div>' : '');
+  b.onclick = e => { const k = e.target && e.target.getAttribute && e.target.getAttribute('data-sik'); if(k === 'x') b.remove(); else if(k === 'go') sikChk(sikWin()); };
+}
+async function sikChk(win){
+  if(!win){ sikNote('발주는 들어갔습니다. 창이 막혀 식봄 발주확인은 아직입니다. 아래 단추를 눌러 주세요.', 'bad'); return; }
+  try{
+    sikNote('식봄 발주확인을 준비하는 중입니다…');
+    if(!window.SIKCHK) await new Promise((ok, no) => {
+      const s = document.createElement('script'); s.src = 'sikbom-go.js?r=' + Date.now();
+      s.onload = ok; s.onerror = () => no(new Error('식봄 도구를 불러오지 못했습니다.')); document.head.appendChild(s);
+    });
+    const r = await window.SIKCHK(win, (a, d) => api(a, Object.assign({token: ME.token}, d || {})), t => sikNote(t));
+    try{ win.close(); }catch(e){}
+    const left = r.left.length ? ' 발주에 없는 신규 주문 ' + r.left.length + '건은 그대로 두었습니다: ' + r.left.join(', ') + (r.why.length ? ' — ' + r.why.join(' / ') : '') : '';
+    sikNote((r.done ? '식봄 발주확인 ' + r.done + '건 했습니다. 다시 읽어 확인했습니다.' : '식봄에 새로 발주확인할 주문이 없습니다.') + left, 'ok');
+  }catch(e){ sikNote('발주는 들어갔습니다. 식봄 발주확인은 확인이 필요합니다 — ' + (e.message || e), 'bad'); }
+}
+
 // ── 발주 제출 ───────────────────────────────────────────────────
 /* 브라우저는 '무엇을 몇 개, 누구에게'까지만 보낸다.
    정산업체명·주문처 정보는 웹앱이 계정에서 채운다 — 업체가 보낸 값을 그대로 믿지 않기 위해서다. */
@@ -2050,9 +2086,11 @@ async function submit(){
     if(mb && window.__bindMe){ mb.outerHTML = meCard(); window.__bindMe(); }
   }
   const ask = master
-    ? ('[' + FOR.name + '] 발주 ' + items.length + '건을 넣고 당일 시트로 바로 보낼까요?\n\n보낸 뒤에는 그 줄을 고치거나 취소할 수 없습니다.')
+    ? ('[' + FOR.name + '] 발주 ' + items.length + '건을 넣고 당일 시트로 바로 보낼까요?' + (S(FOR.name) === '식봄' ? '\n식봄 발주확인까지 이어서 누릅니다.' : '') + '\n\n보낸 뒤에는 그 줄을 고치거나 취소할 수 없습니다.')
     : ((ALTS.length ? '🏢 발주 사업자: ' + bizNow() + '\n\n' : '') + items.length + '건을 발주로 넣을까요?\n\n넣으신 뒤에도 저희가 처리에 들어가기 전까지는 취소하실 수 있습니다.');
   if(!confirm(ask)) return;
+  const isSik = master && S(FOR.name) === '식봄', sikW = isSik ? sikWin() : null;
+  const sikOff = () => { try{ if(sikW) sikW.close(); }catch(e){} };
   sb.disabled = true; sb.textContent = '보내는 중…'; if(msg) msg.textContent = '';
   try{
     const req = {token: ME.token, items};
@@ -2085,6 +2123,7 @@ async function submit(){
       const again = confirm('같은 내용의 발주가 방금 접수되어 있습니다.\n발주번호 ' + dd.orderNo
         + '\n\n[취소] 를 누르면 넣지 않습니다 (발주 내역에서 확인하세요).\n[확인] 을 누르면 한 번 더 넣습니다.');
       if(!again){
+        if(isSik) sikChk(sikW);                     // 발주는 이미 들어가 있으니 발주확인만 맞춘다
         if(msg) msg.textContent = '이미 접수된 발주입니다 — ' + dd.orderNo;
         sb.disabled = false; sb.textContent = master ? '📤 발주 넣고 당일 시트로 바로 보내기' : '🧾 이대로 발주 넣기';
         location.hash = 'orders';
@@ -2109,6 +2148,7 @@ async function submit(){
     paint();
     if(master){
       const p = j.push || {};
+      if(isSik){ if(p.ok) sikChk(sikW); else sikOff(); }
       // 🔴 발주는 저장됐는데 시트로만 못 간 경우가 있다 — 그걸 성공으로 뭉뚱그리면 발주가 조용히 안 나간다.
       if(p.ok) toast('발주 ' + j.orderNo + ' — 당일 시트 ' + p.col + p.row + '행부터 ' + p.count + '줄 보냈습니다'
         + (p.autoflow ? ' · 🤖 1분 안에 재고 대조부터 F4까지 자동' : ''));
@@ -2128,6 +2168,7 @@ async function submit(){
     }
     location.hash = 'orders';
   }catch(e){
+    sikOff();
     if(msg) msg.textContent = (e.message || '보내지 못했습니다') + ' — ' + TEL_HELP;
     sb.disabled = false; sb.textContent = master ? '📤 발주 넣고 당일 시트로 바로 보내기' : '🧾 이대로 발주 넣기';
   }

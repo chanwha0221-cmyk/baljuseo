@@ -114,8 +114,38 @@
     throw new Error(label + ' 창과 연결되지 않았습니다. 크롬 확장 «마스터 수량대조»가 1.7.0 이상인지, ' + label + '에 로그인돼 있는지 확인해 주세요.');
   }
 
+  /* 🧾 카탈로그 «대신 발주»에서 식봄 발주를 넣은 직후 — 그 발주로 들어간 신규 주문만 식봄 발주확인 (2026-12-29 홍팀장 「오늘도 신규주문에서 안 넘어갔는데」
+     — 식봄 엑셀을 발주 화면에 바로 넣으면 마진판 ①②를 안 거쳐 발주확인이 빠졌다). order.js sikChk 가 부른다. 사람이 [발주 넣기]를 눌렀을 때만 돈다.
+     win = 누른 순간 연 «sikbomgo» 창, call(action,data) = 카탈로그 서버 호출, note(글) = 진행 표시. 반환 {done, left:[이름], why:[글]} */
+  var SAY = null;
+  if (!document.getElementById('od-scan')) {
+    root.SIKCHK = async function (win, call, note) {
+      W = win; SAY = note;
+      W.location.href = FS + '/vendor/order/list/send';
+      note('식봄 신규 주문을 읽는 중입니다…'); await ready(FS, '식봄');
+      var o = (await ask(FS, 'orders')).rows, nw = o.filter(function (x) { return x.ds === 'OSD001' && live(x); });
+      if (!nw.length) return { done: 0, left: [], why: [] };
+      var us = (await ask(FS, 'used')).rows, map = {};
+      try { map = JSON.parse(((await call('mailset', {})).set || {}).sikbom_map || '{}') || {}; } catch (e) { throw new Error('상품명 짝 자료를 못 읽었습니다. ' + e.message); }
+      var from = o.concat(us).map(function (x) { return String(x.at).slice(0, 10); }).filter(function (x) { return /^\d{4}-\d\d-\d\d$/.test(x); }).sort()[0];
+      var r = await call('list', { from: from });
+      if (!r || !r.master || !Array.isArray(r.rows) || r.cut) throw new Error('발주 목록을 다 못 읽어 발주확인을 누르지 않았습니다.');
+      var put = placed(o.filter(live), us, r.rows, function (x) { return [x.n, map[x.code] || map[x.n] || '']; });
+      var hit = nw.filter(function (x) { return (put[x.id] || {}).no; }), left = nw.filter(function (x) { return hit.indexOf(x) < 0; }), err = '';
+      if (hit.length) {
+        note('식봄 발주확인 ' + hit.length + '건 누르는 중입니다…');
+        try { await ask(FS, 'check', { ids: hit.map(function (x) { return x.id; }) }); } catch (e) { err = e.message; }
+        var now = {}; (await ask(FS, 'orders')).rows.forEach(function (x) { now[x.id] = x.ds; });   // 식봄이 뭐라고 했든 다시 읽어서 정한다
+        var miss = hit.filter(function (x) { return now[x.id] !== 'OSD002'; });
+        if (miss.length) throw new Error('발주확인이 안 된 주문 ' + miss.length + '건 — ' + miss.map(function (x) { return x.nm; }).join(', ') + (err ? ' (' + err + ')' : ''));
+      }
+      return { done: hit.length, left: left.map(function (x) { return x.nm + ' ' + x.n + ' ' + x.q + '개'; }), why: left.map(function (x) { return (put[x.id] || {}).why || ''; }).filter(Boolean) };
+    };
+    return;
+  }
+
   var $ = function (id) { return document.getElementById(id); };
-  function say(t, bad) { var m = $(box + '-msg'); m.textContent = t; m.className = bad ? 'msg neg' : 'msg'; }
+  function say(t, bad) { if (SAY) { SAY(t); return; } var m = $(box + '-msg'); m.textContent = t; m.className = bad ? 'msg neg' : 'msg'; }
   function lock(on) { busy = on; $('go-scan').disabled = $('od-scan').disabled = on; document.querySelectorAll('#go-list input, #od-list input').forEach(function (i) { i.disabled = on || i.hasAttribute('data-bar'); }); runLabel(); }
   function namesOf(o) {
     var to = MAP[o.code] || MAP[o.n] || '', r = ROWS.filter(function (x) { return x.code === o.code; })[0];
@@ -186,7 +216,7 @@
       else if (!/^\d{10,14}$/.test(r.trk)) S.m[o.id] = { why: '송장번호 자릿수가 이상합니다 (' + r.trk + ')' };
     });
   }
-  var live = function (o) { return o.os === 'OS002' && (o.ds === 'OSD001' || o.ds === 'OSD002') && (o.cs === 'OCS001' || o.cs === 'OCS008'); };
+  function live(o) { return o.os === 'OS002' && (o.ds === 'OSD001' || o.ds === 'OSD002') && (o.cs === 'OCS001' || o.cs === 'OCS008'); }
   function ourName(o) { var a = namesOf(o); return a[1] || a[2] || a[0]; }
   /* 옮길 주문 = 발주대기. 재고 0 은 체크를 풀어 둔다. 발주확인 끝난 주문은 접어 둔다(발주에 안 들어갔을 때 다시 옮기는 자리) */
   function drawOrd() {
