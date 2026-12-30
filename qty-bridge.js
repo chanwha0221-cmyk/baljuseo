@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-28f';
+  var QTYB_VER = '2026-12-30a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -2472,7 +2472,7 @@
     function ntCheck() {
       if (Date.now() - lastNt < NT_MS) return;
       lastNt = Date.now();
-      fetch('/qty/infolive.php?hist=1', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+      fetch(useUrl() + 'infolive.php?hist=1', /* 12-30 수량 웹 /gw2/qty/ 이사 — 고정 /qty/ 금지 */ { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         var list = (j && j.list) || [], top = list.length ? +list[0].srl || 0 : 0;
         if (!ntTop) { ntTop = top; return; }                       // 처음 본 판 = 기준선
         var fresh = list.filter(function (n) { return +n.srl > ntTop; });
