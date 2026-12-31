@@ -21,6 +21,7 @@
      · 📝 스펙 최신화 자동 (2026-11-04 홍팀장) — 서울 시간 08:30~15:30, 30분마다 한 번(spec-sync.js). 바뀐 스펙만 고친다.
      · 🚨 리모컨 공급가 ≠ 웹 판매가 알림 (2026-11-10, rkCheck) — 읽기만, 고치는 건 사람.
    🔴 masterc 에 쓰는 건 당일 자동 등록(daily_save) 하나뿐이다. 리모컨·특별단가는 절대 안 쓴다(rkSync 는 꺼 둠). 우리 서버로 보내는 저장은 30% 넘게 줄면 서버가 거절한다.
+      예외 하나: 🐟 흑산도 전통 홍어 500g 5종 특별단가(전체) — hongeoSync (2026-12-31 홍팀장 «당분간 홍어 단가 내려가면 30500, 인상되면 32500 고정»).
    ════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -183,6 +184,7 @@
     var j = await edge({ action: 'mcpush', key: KEY, items: items, costs: costs, hid: ((C && C.ok && C.rows) || []).filter(function (r) { return +r.hid; }).map(function (r) { return r.n; }), chg: chg });
     if (!j || !j.ok) throw new Error('상시 보내기 거절: ' + ((j && j.error) || '알 수 없음'));
 
+    var hoTxt = ''; try { hoTxt = await hongeoSync(G); } catch (e) { hoTxt = ' · ⚠️ 홍어 단가 맞춤 실패: ' + e.message; notify('⚠️ 홍어 단가 맞춤 실패', e.message); }
     var sameTxt = ''; try { sameTxt = await spcSameClean(C); } catch (e) { sameTxt = ' · ⚠️ 규칙가 같은 특별단가 정리 실패: ' + e.message; }
     var spcN = -1;
     try {
@@ -254,7 +256,53 @@
     } catch (e) { specTxt = ' · ⚠️ 스펙 못 채움: ' + (e && e.message ? e.message : e); }
 
     // 💸 저마진 알림은 lossAsk(서버 lowmq 긴급 목록)가 맡는다 — 옛 lowmCheck(8% 이하 새것 전부)는 안 부른다 (10-16)
-    return '상품 ' + j.count + '개 · 변동 ' + (j.chg || 0) + '건 · ' + dayTxt + (spcN >= 0 ? ' · 특별단가 ' + spcN + '개' : ' · ⚠️ 특별단가 못 보냄') + regTxt + specTxt + rkTxt + slTxt + sameTxt + postTxt;
+    return '상품 ' + j.count + '개 · 변동 ' + (j.chg || 0) + '건 · ' + dayTxt + (spcN >= 0 ? ' · 특별단가 ' + spcN + '개' : ' · ⚠️ 특별단가 못 보냄') + regTxt + specTxt + rkTxt + slTxt + hoTxt + sameTxt + postTxt;
+  }
+
+  /* 🐟 홍어 목·금 이벤트 자동 (2026-12-31 홍팀장 «홍어 단가 바뀌면 그대로 받아서 우리도 단가 변경하면 되잖아 — 당분간은 내려가면 30500, 인상되면 32500 고정»).
+     masterc 변동사항(machan_chg)의 «이벤트[인하]»·«이벤트종료[인상]»은 판매가·리모컨엔 안 실린다 → 12/10(목) 인티그럴네이처 홍어가 32,500 으로 정산됐다.
+     · 대상 = 홍어 창고 «흑산도 전통 홍어 500g» 5종(기본·초수·중수·고수·초고수). 600g 등 다른 건 안 건드린다.
+     · 상품마다 적용일(ap) ≤ 오늘(서울)인 변동 중 가장 최근 것: 인하 → 30,500 / 인상 → 32,500 (변동사항 금액은 안 씀 — 고정값)
+     · 특별단가(전체)가 이미 그 값·켜짐·기간 없음이면 그대로. 아니면 기간 있는·꺼진 줄은 지우고 special_bulk 로 넣는다. 업체별 특별단가는 안 건드린다.
+     · 이 5종은 spcSameClean(규칙가 같으면 지움)에서 뺀다 — 32,500 도 «고정»이라. */
+  var HO_LOW = 30500, HO_HIGH = 32500;
+  function isHongeo(n) { return /^흑산도전통홍어500g(\((초수|중수|고수|초고수)\))?$/.test(String(n || '').replace(/\s+/g, '')); }
+  function kstYmd() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()); }
+  async function hongeoSync(G) {
+    if (!G || !G.ok) G = await get('machan_chg', 'changes', '&days=14');
+    if (!G || !G.ok) return ' · ⚠️ 홍어: 변동사항 못 읽음';
+    var today = kstYmd(), want = {};
+    (G.rows || []).filter(function (r) { return r.wh === '홍어' && isHongeo(r.n) && r.ap && String(r.ap) <= today; })
+      .sort(function (a, b) { return String(a.ap) < String(b.ap) ? -1 : String(a.ap) > String(b.ap) ? 1 : (+a.id || 0) - (+b.id || 0); })
+      .forEach(function (r) {
+        var k = [].concat(r.k || []).join(',');
+        var p = /인하/.test(k) ? HO_LOW : /인상/.test(k) ? HO_HIGH : 0;
+        if (p) want[String(r.n).replace(/\s+/g, '')] = { n: String(r.n).trim(), price: p, ap: r.ap };
+      });
+    var keys = Object.keys(want);
+    if (!keys.length) return '';
+    var Sp = await get('machan_admin', 'special_list');
+    if (!Sp || !Sp.ok) return ' · ⚠️ 홍어: 특별단가 못 읽음';
+    var cur = {}; (Sp.rows || []).forEach(function (r) { if (+r.member_srl === 0 && isHongeo(r.item)) (cur[String(r.item).replace(/\s+/g, '')] ||= []).push(r); });
+    var todo = [], drop = [];
+    keys.forEach(function (k) {
+      var w = want[k], rs = cur[k] || [];
+      var ok = rs.some(function (r) { return r.active === 'Y' && +r.price === w.price && !r.d_from && !r.d_to; });
+      if (ok) return;
+      rs.forEach(function (r) { if (r.d_from || r.d_to || r.active !== 'Y') drop.push(r.id); });
+      todo.push({ wh: '홍어', item: w.n, price: w.price, ap: w.ap, was: rs.length ? +rs[0].price : 0 });
+    });
+    if (!todo.length) return '';
+    for (var i = 0; i < drop.length; i++) { var dx = await delSpc(drop[i]); if (!dx || !dx.ok) throw new Error('홍어 옛 특별단가 못 지움 (id ' + drop[i] + ')'); }
+    var fd = new FormData(); fd.append('a', 'special_bulk');
+    fd.append('rows', JSON.stringify(todo.map(function (t) { return { wh: t.wh, item: t.item, price: t.price }; })));
+    var x = await fetch('/xd/api.php?mid=machan_admin', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: fd }).then(function (r) { return r.json(); });
+    if (!x || !x.ok) throw new Error((x && x.msg) || 'masterc 가 홍어 특별단가 저장을 거절했습니다');
+    var won = function (n) { return Math.round(+n || 0).toLocaleString(); };
+    var txt = todo.map(function (t) { return '· ' + t.item + ' ' + (t.was ? won(t.was) : '규칙가') + ' → ' + won(t.price) + ' (변동 적용일 ' + t.ap + ')'; }).join('\n');
+    log('🐟 홍어 특별단가(전체) 맞춤 ' + todo.length + '개\n' + txt);
+    notify('🐟 홍어 단가 ' + won(todo[0].price) + '원으로 맞춤', todo.map(function (t) { return t.item; }).join('\n'));
+    return ' · 🐟 홍어 ' + won(todo[0].price) + ' 맞춤 ' + todo.length + '개';
   }
 
   /* 🏷 특별단가 역마진 (2026-11-18 홍팀장 「장기 특별단가도 역마진 시에는 바로 떠야 한다」)
@@ -439,7 +487,7 @@
     var won = function (n) { return Math.round(+n || 0).toLocaleString(); };
     var k = function (s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); };
     var cm = {}; ((C && C.ok && C.rows) || []).forEach(function (r) { cm[k(r.n)] = r; });
-    var same = (Sp.rows || []).filter(function (r) { return r.active === 'Y' && r.per !== 'soon' && +r.rule > 0 && +r.price === +r.rule; }).map(function (r) {
+    var same = (Sp.rows || []).filter(function (r) { return r.active === 'Y' && r.per !== 'soon' && +r.rule > 0 && +r.price === +r.rule && !(+r.member_srl === 0 && isHongeo(r.item)); }).map(function (r) {
       var c = cm[k(r.item)], p = +r.price, rt = null;
       if (c && +c.cost > 0) { var sh = shipNum(c.ship), ce = +c.cost + ((+c.cost_ship || 0) > 0 ? (+c.cost_ship || 0) - sh : 0); rt = Math.round((p - ce) / p * 1000) / 10; }
       return { id: r.id, item: r.item, wh: r.wh, who: +r.member_srl ? (r.member_nick || r.member_srl) : '전체', price: p, rt: rt, key: r.id + '|' + p };
