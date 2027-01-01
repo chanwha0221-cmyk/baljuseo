@@ -1271,7 +1271,7 @@ const abNorm = s => String(s||'').replace(/\(주\)|주식회사|㈜|\s/g, '').to
 const abAliasKey = id => 'ipg_alias_' + id;
 /* 📌 홍팀장이 정한 별칭 — 브라우저 상관없이 항상 (2026-12-10). «지투지» = 지투지1130·지투지1204 처럼 지투지 뒤 날짜 붙은 입금 전부 지투지샵.
    «=인베팜» = 이름 통째로 같을 때 인베스토어. 업체 id 로 묶는다 */
-const AB_FIXED_ALIAS = { 1846: ['=인베팜'] }, AB_FIXED_ALIAS_BY_NAME = { '지투지샵': ['지투지'] };
+const AB_FIXED_ALIAS = { 1846: ['=인베팜'], 2856: ['여무상회'] /* 짝꿍디자인 — 27-01-01 홍팀장 */ }, AB_FIXED_ALIAS_BY_NAME = { '지투지샵': ['지투지'] };
 const abAliases = id => {
   const own = (localStorage.getItem(abAliasKey(id)) || '').split(',').map(s => s.trim()).filter(Boolean);
   const c = (AB.list || []).find(x => x.id === id) || ((AB.all || []).find(x => x.id === id)) || (AB.cur && AB.cur.c.id === id ? AB.cur.c : null);
@@ -1836,7 +1836,8 @@ async function abApply(){
 /* 🔄 전체 업체 한 번에 (2026-11-24 홍팀장 «입금 내역 뒤져서 정산달력에 칠하는 걸로 해라» — 그룹웨어 입금확인 화면은 조회만 됨)
    미수 남은 업체를 하나씩 [입금 확인]과 똑같이 대조하고, 차액 0 으로 딱 맞은 구간(abReady)만 모은다.
    모으기만 하고 안 칠한다 — 목록 보고 [✅ 전부 칠하기]를 눌러야 업체마다 abApply 와 같은 PATCH 를 보낸다. */
-AB.all = null;
+/* 🔴 대조 결과는 AB.run, 거래처 전체 이름은 AB.all — 같은 칸을 쓰다 결과가 이름을 덮어써 혼컴퍼니·이로운물산·쥬빌레푸드가 «이름 다른 입금»으로 떴다 (2027-01-01) */
+AB.all = null; AB.run = null;
 async function abAll(){
   if(AB.busy) return;
   if(!(await brOpen())) return;
@@ -1861,10 +1862,10 @@ async function abAll(){
       if(items.length || partials.length) out.push({c, items, partials, segs, amt:items.reduce((s,x) => s + (v.days.find(d => d.date === x.date) || {}).amt, 0) + partials.reduce((s,x) => s + x.amt, 0)});
     }catch(e){ out.push({c, err:e.message}); }
   }
-  AB.busy = false; AB.all = out; abAllDraw();
+  AB.busy = false; AB.run = out; abAllDraw();
 }
 function abAllDraw(){
-  const box = $('abAllBox'), ok = AB.all.filter(x => !x.err), bad = AB.all.filter(x => x.err);
+  const box = $('abAllBox'), ok = AB.run.filter(x => !x.err), bad = AB.run.filter(x => x.err);
   const n = ok.reduce((s,x) => s + x.items.length, 0), amt = ok.reduce((s,x) => s + x.amt, 0);
   box.innerHTML = `<b>✅ 맞아서 칠할 것 — ${ok.length}곳 · ${n}일 · ${won(amt)}원</b> <span class="hint">(입금 합 = 정산 합, 또는 차액 ${won(AB_TOL)}원 이하. 안 맞는 건 그대로 미정산 — 업체 [입금 확인]으로 따로 보기)</span>` +
     (ok.length ? '<div style="margin:6px 0 8px;line-height:1.7;max-height:300px;overflow-y:auto">' + ok.map(x => `<b>${esc(x.c.ch || x.c.name)}</b> ${x.items.length}일 ${won(x.amt)}원<br><span class="hint">${x.segs.map(esc).join('<br>')}</span>`).join('<br>') + '</div>' : '<div class="hint">칠할 게 없습니다.</div>') +
@@ -1872,7 +1873,7 @@ function abAllDraw(){
     (ok.length ? `<button onclick="abAllApply()" style="background:#2d7a3a">✅ 전부 칠하기 (${ok.length}곳 ${n}일)</button>` : '');
 }
 async function abAllApply(){
-  const ok = (AB.all || []).filter(x => !x.err && (x.items.length || (x.partials || []).length)); if(!ok.length || AB.busy) return;
+  const ok = (AB.run || []).filter(x => !x.err && (x.items.length || (x.partials || []).length)); if(!ok.length || AB.busy) return;
   const n = ok.reduce((s,x) => s + x.items.length, 0);
   if(!confirm(`${ok.length}곳 · 정산달력 ${n}일을 «입금»으로 칠합니다. 진행할까요?`)) return;
   AB.busy = true; const box = $('abAllBox'), fail = [];
