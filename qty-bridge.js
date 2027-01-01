@@ -24,7 +24,7 @@
      북마크릿을 다시 눌러도 옛 코드가 그대로 돌았다 — 고쳐서 배포해도 홍팀장 화면은
      계속 옛 판정(증량요청)을 내고 있었다. 새로고침을 시키지 말고 여기서 갈아 끼운다.
      붙여넣은 필요수량은 localStorage 에 있으니 새로 떠도 그대로 채워진다. */
-  var QTYB_VER = '2026-12-30a';
+  var QTYB_VER = '2027-01-01a';
   /* ✅ 「판정대로 실행」을 눌렀는지 — 버튼 핸들러(가져오기·수동대조·비우기)와 draw 가 같이 쓰므로
      🔴 반드시 IIFE 최상단에 둔다. 2026-10-21 에 이걸 깊은 블록 안에 뒀다가 엄격 모드에서
      ReferenceError 가 나 가져오기·수동대조 버튼이 통째로 먹통이 됐다. */
@@ -4390,6 +4390,7 @@
      밤 판 = 그 밖 전부 — 대조 + 판정대로 실행(잡기·대기)만. 재고 없음 이동·발주 웹·오늘 탭 이동·재고 없음 다시 보기는 안 한다.
        기준 날짜 = 다음 영업일 탭(평일 09:30 전이면 오늘 탭). 그 탭이 없으면 «나간 것 0» — 밤에 잡은 몫은 아침 판이 여유로 보고 또 안 잡는다. */
   function afNightNow() {
+    if (AF.nightOnly) return true;   // 🌙 2027-01-01 AUTOFLOW_ON='night' — 서버가 «업무 시간 밖»(공휴일 포함)이라고 한 때만 돈다, 판은 늘 밤 판
     var k = afKst(), wd = k.getUTCDay(), hm = k.getUTCHours() * 60 + k.getUTCMinutes();
     return !(wd >= 1 && wd <= 5 && hm >= 9 * 60 + 30 && hm < 16 * 60);
   }
@@ -5376,6 +5377,10 @@
       afBeat();
       var wasOn = localStorage.getItem('qtybAfOn');
       if (s.on === '0') { localStorage.setItem('qtybAfOn', '0'); if (dot) dot.textContent = ''; return; }
+      /* 🌙 2027-01-01 홍팀장 «업무 시간 외에 들어오는 주문은 수량 잡아 놓게» — 'night' = 업무 시간(평일 09:30~16:00, 공휴일 빼고)엔 쉬고,
+         그 밖엔 밤 판(대조 + 잡기·대기만)만. 업무 시간엔 qtybAfOn 을 '0' 으로 둬서 16시가 되면 «켜짐» 판이 한 번 바로 돈다. */
+      AF.nightOnly = s.on === 'night';
+      if (AF.nightOnly && s.work) { localStorage.setItem('qtybAfOn', '0'); if (dot) dot.textContent = '🌙 업무 시간 외에만 — 지금은 쉼(16시 뒤·주말·공휴일에 수량만 잡음)'; return; }
       /* 🙋 ② 사람이 수량 웹을 쓰는 동안은 한 턴 쉰다 (12-04 홍팀장 「중간에 수량 확인해야 하는데 그럴 때마다 끌 수도 없고」).
          qtybAfOn 은 여기서 쓰지 않는다 — 쉬는 사이에 «껐다 켬» 신호가 사라지면 켜도 안 도는 것처럼 보인다.
          이미 돌고 있는 판은 끊지 않는다(중간에 끊는 쪽이 더 위험하다) — 시작만 미룬다. */

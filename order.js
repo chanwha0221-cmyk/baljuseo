@@ -2880,7 +2880,7 @@ function cfgBind(){
     if(!fb) return;
     fb.dataset.on = j.on || '0'; fb.dataset.hold = j.hold ? '1' : '';
     fb._hold = j.hold || null;
-    const lab = (j.on && j.on !== '0') ? '🤖 자동 발주 켜짐' : '🤖 자동 발주 꺼짐';
+    const lab = j.on === 'night' ? '🌙 자동 발주 업무 시간 외만' + (j.work ? ' (지금 쉼)' : '') : (j.on && j.on !== '0') ? '🤖 자동 발주 켜짐' : '🤖 자동 발주 꺼짐';
     const off = !j.on || j.on === '0';
     /* 버튼 글자는 켜짐/꺼짐만 — 막힘은 옆 글씨로(12-03 「막힘 버튼이 뭔데」: 막힘 글자를 누르면 «끌까요?»라 꺼졌다) */
     fb.textContent = j.run && !off ? '🤖 진행 중 · ' + S(j.run.step) : lab;
